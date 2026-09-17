@@ -1,0 +1,142 @@
+/// 설명 카드 아이콘. 132×88 좌표계로 그린다 (웹 프로토타입 SVG와 동일).
+library;
+
+import 'dart:math' as math;
+
+import 'package:flutter/material.dart';
+
+import 'game_painter.dart' show gold, cyan, violet, ink;
+
+const _red = Color(0xFFE0445A);
+
+class RuneIconPainter extends CustomPainter {
+  final String id;
+  const RuneIconPainter(this.id);
+
+  @override
+  void paint(Canvas c, Size size) {
+    c.scale(size.width / 132, size.height / 88);
+    final fill = Paint();
+    final st = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2
+      ..strokeCap = StrokeCap.round;
+
+    void x(Offset o, double r, Color col) {
+      st.color = col;
+      c.drawLine(o.translate(-r, -r), o.translate(r, r), st);
+      c.drawLine(o.translate(r, -r), o.translate(-r, r), st);
+    }
+
+    void dashedCircle(Offset o, double r, double on, double off, Color col) {
+      st.color = col;
+      final circ = 2 * math.pi * r;
+      var d = 0.0;
+      while (d < circ) {
+        final e = math.min(circ, d + on);
+        c.drawArc(Rect.fromCircle(center: o, radius: r), d / r, (e - d) / r, false, st);
+        d += on + off;
+      }
+    }
+
+    switch (id) {
+      case 'tutorial':
+        for (final dx in [30.0, 48.0, 66.0]) {
+          c.drawCircle(Offset(dx, 44), 4, fill..color = gold);
+        }
+        c.drawLine(const Offset(30, 44), const Offset(66, 44), st..color = gold.withAlpha(128)..strokeWidth = 1);
+        st.strokeWidth = 1;
+        for (final dx in [92.0, 110.0]) {
+          c.drawCircle(Offset(dx, 44), 4, st..color = ink.withAlpha(102));
+        }
+      case 'tap':
+        st.strokeWidth = 2;
+        c.drawLine(const Offset(34, 44), const Offset(98, 44), st..color = cyan.withAlpha(128));
+        for (final dx in [34.0, 98.0]) {
+          c.drawCircle(Offset(dx, 44), 14, fill..color = const Color(0xFF1D1608));
+          c.drawCircle(Offset(dx, 44), 14, st..color = gold);
+        }
+        c.drawCircle(const Offset(34, 44), 24, st..color = ink.withAlpha(128)..strokeWidth = 1);
+        c.drawCircle(const Offset(66, 44), 4, fill..color = gold);
+      case 'ring':
+        c.drawCircle(const Offset(66, 44), 14, fill..color = const Color(0xFF1D1608));
+        c.drawCircle(const Offset(66, 44), 14, st..color = gold);
+        dashedCircle(const Offset(66, 44), 22, 8, 4, gold);
+        dashedCircle(const Offset(66, 44), 30, 8, 4, gold.withAlpha(153));
+      case 'curse':
+        c.drawCircle(const Offset(66, 44), 16, fill..color = const Color(0xFF240812));
+        final star = Path();
+        for (var i = 0; i < 8; i++) {
+          final an = i * math.pi / 4 - math.pi / 2, r = i.isEven ? 20.0 : 8.5;
+          final p = Offset(66 + math.cos(an) * r, 44 + math.sin(an) * r);
+          if (i == 0) {
+            star.moveTo(p.dx, p.dy);
+          } else {
+            star.lineTo(p.dx, p.dy);
+          }
+        }
+        star.close();
+        c.drawPath(star, st..color = _red);
+        x(const Offset(66, 44), 6, _red);
+      case 'cut':
+        st.color = cyan.withAlpha(153);
+        c.drawLine(const Offset(22, 44), const Offset(58, 44), st);
+        c.drawLine(const Offset(74, 44), const Offset(110, 44), st);
+        c.drawLine(const Offset(54, 74), const Offset(78, 14), st..color = const Color(0xFFCFEEFA)..strokeWidth = 3);
+      case 'dir':
+        c.drawLine(const Offset(22, 44), const Offset(110, 44), st..color = cyan.withAlpha(77));
+        st.color = cyan;
+        for (final dx in [40.0, 62.0, 84.0]) {
+          final p = Path()
+            ..moveTo(dx, 36)
+            ..lineTo(dx + 8, 44)
+            ..lineTo(dx, 52);
+          c.drawPath(p, st);
+        }
+      case 'absorb':
+        c.drawCircle(const Offset(66, 44), 15, fill..color = const Color(0xFF240812));
+        c.drawCircle(const Offset(66, 44), 15, st..color = _red);
+        dashedCircle(const Offset(66, 44), 26, 3, 5, _red);
+        x(const Offset(66, 44), 6, _red);
+      case 'reseal':
+        c.drawCircle(const Offset(66, 44), 14, fill..color = const Color(0xFF1D1608));
+        c.drawCircle(const Offset(66, 44), 14, st..color = gold);
+        c.drawCircle(const Offset(66, 44), 22, st..color = violet);
+        c.drawCircle(const Offset(66, 44), 31, st..color = violet.withAlpha(102)..strokeWidth = 1.5);
+        x(const Offset(110, 26), 6, violet.withAlpha(128));
+        final dm = Path()
+          ..moveTo(110, 60)
+          ..lineTo(104, 68)
+          ..lineTo(110, 76)
+          ..lineTo(116, 68)
+          ..close();
+        c.drawPath(dm, st..color = violet.withAlpha(90));
+      case 'deflect':
+        final dm = Path()
+          ..moveTo(66, 26)
+          ..lineTo(82, 44)
+          ..lineTo(66, 62)
+          ..lineTo(50, 44)
+          ..close();
+        c.drawPath(dm, fill..color = const Color(0xFF1A1230));
+        c.drawPath(dm, st..color = violet);
+        c.drawLine(const Offset(18, 44), const Offset(48, 44), st..color = gold);
+        st.color = violet;
+        _dashedLine(c, const Offset(82, 40), const Offset(114, 20), 3, 4, st);
+        _dashedLine(c, const Offset(82, 48), const Offset(114, 68), 3, 4, st);
+    }
+  }
+
+  void _dashedLine(Canvas c, Offset a, Offset b, double on, double off, Paint p) {
+    final len = (b - a).distance;
+    final u = (b - a) / len;
+    var d = 0.0;
+    while (d < len) {
+      c.drawLine(a + u * d, a + u * math.min(len, d + on), p);
+      d += on + off;
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant RuneIconPainter old) => old.id != id;
+}
