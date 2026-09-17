@@ -7,6 +7,9 @@
 .buildlog/
 .history
 .claude/
+.DS_Store
+.idea/
+*.iml
 
 
 
