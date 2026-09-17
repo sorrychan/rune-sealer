@@ -46,7 +46,14 @@ Solution? solveLevel(Level level, int maxTaps, int maxCuts, [int budget = 200000
   }
 
   rs(0, []);
-  subsets.sort((x, y) => x.length.compareTo(y.length));
+  // 길이 → 사전순. List.sort는 안정 정렬이 아니므로 동률 순서를 명시해 결과를 고정한다.
+  subsets.sort((x, y) {
+    if (x.length != y.length) return x.length.compareTo(y.length);
+    for (var i = 0; i < x.length; i++) {
+      if (x[i] != y[i]) return x[i].compareTo(y[i]);
+    }
+    return 0;
+  });
 
   var used = 0;
   bool test(List<int> cutSet, List<int> taps) {

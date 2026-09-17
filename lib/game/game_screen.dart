@@ -9,6 +9,7 @@ import 'package:flutter/scheduler.dart';
 import '../levels/hand_levels.dart';
 import 'game_controller.dart';
 import 'game_painter.dart';
+import 'menu_overlay.dart';
 import 'rune_icons.dart';
 
 class GameScreen extends StatefulWidget {
@@ -51,7 +52,7 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
   }
 
   void _down(PointerDownEvent ev) {
-    if (_pointerId != null || g.cardOpen) return;
+    if (_pointerId != null || g.cardOpen || g.menuOpen) return;
     _pointerId = ev.pointer;
     _start = _lastPos = ev.localPosition;
     _slashing = false;
@@ -104,6 +105,7 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
             child: _ControlBar(g: g),
           ),
           _MechanicCard(g: g),
+          MenuOverlay(g: g),
         ],
       ),
     );
@@ -144,6 +146,8 @@ class _ControlBar extends StatelessWidget {
       builder: (context, _) => Row(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
+          _RoundButton(icon: Icons.apps_rounded, label: '챕터 선택', onTap: () => g.openMenu(MenuPage.chapters)),
+          const SizedBox(width: 22),
           _RoundButton(icon: Icons.chevron_left_rounded, label: '이전 단계', onTap: g.prev),
           const SizedBox(width: 22),
           _RoundButton(icon: Icons.refresh_rounded, label: '다시 하기', onTap: g.restart),

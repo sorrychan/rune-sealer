@@ -68,59 +68,70 @@ bool _connected(int n, List<Edge> edges) {
   return seen.length == n;
 }
 
+/// 룬을 흩뿌리고 가까운 쌍부터 교차 없이 잇는다. 연결 그래프가 아니면 null.
+/// 난수 소비 순서가 데일리 시드 결과를 결정하므로 호출 순서를 바꾸지 말 것.
+(List<RuneNode>, List<Edge>, List<int>)? _buildGraph(Mulberry32 r, int count) {
+  final nodes = <RuneNode>[];
+  var guard = 0;
+  while (nodes.length < count && guard++ < 600) {
+    final x = 0.12 + r.next() * 0.76, y = 0.12 + r.next() * 0.76;
+    final far = nodes.every((o) {
+      final dx = o.x - x, dy = o.y - y;
+      return math.sqrt(dx * dx + dy * dy) > 0.22;
+    });
+    if (far) nodes.add(RuneNode(x, y));
+  }
+  if (nodes.length < count) return null;
+
+  // 가까운 쌍부터 교차 없이, 다른 룬을 스치지 않게 연결
+  final pairs = <List<num>>[];
+  for (var i = 0; i < count; i++) {
+    for (var j = i + 1; j < count; j++) {
+      final dx = nodes[i].x - nodes[j].x, dy = nodes[i].y - nodes[j].y;
+      pairs.add([i, j, math.sqrt(dx * dx + dy * dy)]);
+    }
+  }
+  pairs.sort((p, q) => (p[2] as double).compareTo(q[2] as double));
+  final edges = <Edge>[];
+  final deg = List<int>.filled(count, 0);
+  for (final p in pairs) {
+    final ia = p[0] as int, ib = p[1] as int, dd = p[2] as double;
+    if (dd > 0.48 || deg[ia] >= 3 || deg[ib] >= 3) continue;
+    if (deg[ia] > 0 && deg[ib] > 0 && r.next() < 0.3) continue;
+    final na = nodes[ia], nb = nodes[ib];
+    final crosses = edges.any((ed) {
+      if (ed.touches(ia) || ed.touches(ib)) return false;
+      final np = nodes[ed.a], nq = nodes[ed.b];
+      return segCross(na.x, na.y, nb.x, nb.y, np.x, np.y, nq.x, nq.y) != null;
+    });
+    if (crosses) continue;
+    var grazes = false;
+    for (var k = 0; k < count; k++) {
+      if (k == ia || k == ib) continue;
+      if (distToSeg(nodes[k].x, nodes[k].y, na.x, na.y, nb.x, nb.y) < 0.08) {
+        grazes = true;
+        break;
+      }
+    }
+    if (grazes) continue;
+    edges.add(Edge(ia, ib));
+    deg[ia]++;
+    deg[ib]++;
+  }
+  if (!_connected(count, edges)) return null;
+  return (nodes, edges, deg);
+}
+
 /// [depth]가 커질수록 룬 수·고리·특수 룬 종류가 늘어난다.
 Level? generateLevel(String seed, int depth) {
   final r = Mulberry32(hashString(seed));
   for (var attempt = 0; attempt < 120; attempt++) {
     final count = 5 + math.min<int>(3, depth ~/ 2) + r.nextInt(2);
-    final nodes = <RuneNode>[];
-    var guard = 0;
-    while (nodes.length < count && guard++ < 600) {
-      final x = 0.12 + r.next() * 0.76, y = 0.12 + r.next() * 0.76;
-      final far = nodes.every((o) {
-        final dx = o.x - x, dy = o.y - y;
-        return math.sqrt(dx * dx + dy * dy) > 0.22;
-      });
-      if (far) nodes.add(RuneNode(x, y));
-    }
-    if (nodes.length < count) continue;
-
-    // 가까운 쌍부터 교차 없이, 다른 룬을 스치지 않게 연결
-    final pairs = <List<num>>[];
-    for (var i = 0; i < count; i++) {
-      for (var j = i + 1; j < count; j++) {
-        final dx = nodes[i].x - nodes[j].x, dy = nodes[i].y - nodes[j].y;
-        pairs.add([i, j, math.sqrt(dx * dx + dy * dy)]);
-      }
-    }
-    pairs.sort((p, q) => (p[2] as double).compareTo(q[2] as double));
-    var edges = <Edge>[];
-    final deg = List<int>.filled(count, 0);
-    for (final p in pairs) {
-      final ia = p[0] as int, ib = p[1] as int, dd = p[2] as double;
-      if (dd > 0.48 || deg[ia] >= 3 || deg[ib] >= 3) continue;
-      if (deg[ia] > 0 && deg[ib] > 0 && r.next() < 0.3) continue;
-      final na = nodes[ia], nb = nodes[ib];
-      final crosses = edges.any((ed) {
-        if (ed.touches(ia) || ed.touches(ib)) return false;
-        final np = nodes[ed.a], nq = nodes[ed.b];
-        return segCross(na.x, na.y, nb.x, nb.y, np.x, np.y, nq.x, nq.y) != null;
-      });
-      if (crosses) continue;
-      var grazes = false;
-      for (var k = 0; k < count; k++) {
-        if (k == ia || k == ib) continue;
-        if (distToSeg(nodes[k].x, nodes[k].y, na.x, na.y, nb.x, nb.y) < 0.08) {
-          grazes = true;
-          break;
-        }
-      }
-      if (grazes) continue;
-      edges.add(Edge(ia, ib));
-      deg[ia]++;
-      deg[ib]++;
-    }
-    if (!_connected(count, edges)) continue;
+    final g = _buildGraph(r, count);
+    if (g == null) continue;
+    final nodes = g.$1;
+    var edges = g.$2;
+    final deg = g.$3;
 
     // 특수 룬 배치 (깊이에 따라 종류 해금)
     final pool = <RuneType>[RuneType.curse];
@@ -181,4 +192,135 @@ Level? generateLevel(String seed, int depth) {
     );
   }
   return null;
+}
+
+/// 캠페인 판 하나의 생성 조건. 챕터가 허용한 규칙만 나오도록 [specials]·[dir]·고리 확률로 제한한다.
+class GenSpec {
+  final int minNodes, maxNodes;
+
+  /// 특수 룬 슬롯. 슬롯마다 후보 중 하나를 골라 반드시 배치한다.
+  final List<List<RuneType>> specials;
+
+  /// 봉인 고리 확률 (2겹, 3겹).
+  final double hp2, hp3;
+
+  /// 봉인 룬끼리 이은 선이 한 방향이 될 확률. 0이면 흐르는 선 없음.
+  final double dir;
+
+  /// 최소 해(탭+끊기) 허용 범위.
+  final int minMoves, maxMoves;
+  final int minCuts;
+  final int minSeals;
+
+  /// 봉인 고리 총합 하한 (섞기 구간에서 고리가 실제로 나오게 한다).
+  final int minRings;
+
+  /// [difficultyOf] 허용 범위. 구간 안에서 난이도가 계단처럼 오르도록 판마다 창을 준다.
+  final double minScore, maxScore;
+
+  const GenSpec({
+    required this.minNodes,
+    required this.maxNodes,
+    this.specials = const [],
+    this.hp2 = 0,
+    this.hp3 = 0,
+    this.dir = 0,
+    required this.minMoves,
+    required this.maxMoves,
+    this.minCuts = 0,
+    this.minSeals = 4,
+    this.minRings = 0,
+    this.minScore = 0,
+    this.maxScore = 99,
+  });
+}
+
+/// [spec] 조건을 만족하는 레벨을 시드에서 결정론적으로 만든다. 못 찾으면 null.
+Level? generateFromSpec(String seed, GenSpec spec) {
+  final r = Mulberry32(hashString(seed));
+  attempts:
+  for (var attempt = 0; attempt < 160; attempt++) {
+    final count = spec.minNodes + r.nextInt(spec.maxNodes - spec.minNodes + 1);
+    final g = _buildGraph(r, count);
+    if (g == null) continue;
+    final nodes = g.$1;
+    var edges = g.$2;
+    final deg = g.$3;
+
+    for (final slot in spec.specials) {
+      final type = slot[r.nextInt(slot.length)];
+      final cand = <int>[];
+      for (var i = 0; i < count; i++) {
+        if (!nodes[i].isSeal) continue;
+        if (deg[i] < (type == RuneType.deflect ? 2 : 1)) continue;
+        final nearSpecial = edges.any((ed) => ed.touches(i) && !nodes[ed.other(i)].isSeal);
+        if (!nearSpecial) cand.add(i);
+      }
+      if (cand.isEmpty) continue attempts;
+      final i = cand[r.nextInt(cand.length)];
+      nodes[i] = nodes[i].copyWith(type: type, shield: 1);
+    }
+    if (nodes.where((o) => o.isSeal).length < spec.minSeals) continue;
+
+    if (spec.dir > 0) {
+      edges = edges.map((ed) {
+        final na = nodes[ed.a], nb = nodes[ed.b];
+        final sa = !na.isSeal, sb = !nb.isSeal;
+        Edge toward(bool toB) => toB ? Edge(ed.a, ed.b, directed: true) : Edge(ed.b, ed.a, directed: true);
+        if ((sa || sb) && (na.type == RuneType.deflect || nb.type == RuneType.deflect)) {
+          return r.next() < 0.25 ? toward(sb) : ed;
+        }
+        if (sa || sb) {
+          if (r.next() < 0.3) return r.next() < 0.7 ? toward(sb) : toward(sa);
+          return ed;
+        }
+        return r.next() < spec.dir ? toward(r.next() < 0.5) : ed;
+      }).toList();
+      if (!edges.any((ed) => ed.directed)) continue;
+    }
+
+    if (spec.hp2 > 0 || spec.hp3 > 0) {
+      for (var i = 0; i < count; i++) {
+        if (!nodes[i].isSeal) continue;
+        final v = r.next();
+        final hp = v < spec.hp3 ? 3 : (v < spec.hp3 + spec.hp2 ? 2 : 1);
+        nodes[i] = nodes[i].copyWith(hp: hp);
+      }
+    }
+
+    final draft = Level(nodes: nodes, edges: edges, taps: 0, cuts: 0);
+    final res = solveLevel(draft, 4, 3, 6000);
+    if (res == null) continue;
+    final moves = res.taps + res.cuts;
+    if (moves < spec.minMoves || moves > spec.maxMoves || res.cuts < spec.minCuts) continue;
+    final level = Level(
+      nodes: nodes,
+      edges: edges,
+      taps: res.taps,
+      cuts: res.cuts,
+      hint: res.cuts > 0 ? Hint(cut: res.cutSet[0]) : Hint(tap: res.tapOrder[0]),
+    );
+    if (ringCount(level) < spec.minRings) continue;
+    final score = difficultyOf(level);
+    if (score < spec.minScore || score > spec.maxScore) continue;
+    return level;
+  }
+  return null;
+}
+
+/// 봉인 고리 총합 (기본 1겹을 뺀 추가 겹 수).
+int ringCount(Level level) => level.nodes.where((o) => o.isSeal).fold(0, (a, o) => a + o.hp - 1);
+
+/// 판 난이도 지표. 탭+끊기, 룬 수, 특수 룬 수, 고리 수, 흐르는 선 수를 하나로 합친다.
+/// 절대값보다 "구간 안에서 급격히 뛰지 않는가"를 보는 용도 (test/campaign_test.dart).
+double difficultyOf(Level level) {
+  final n = level.nodes;
+  final specials = n.where((o) => !o.isSeal).length;
+  final directed = level.edges.where((ed) => ed.directed).length;
+  return level.taps +
+      level.cuts +
+      0.5 * math.max(0, n.length - 5) +
+      specials +
+      0.5 * ringCount(level) +
+      0.25 * math.min(4, directed);
 }

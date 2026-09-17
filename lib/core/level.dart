@@ -59,6 +59,21 @@ class Hint {
   const Hint({this.tap, this.cut});
 }
 
+/// 챕터 안에서의 구간. 도입 → 익히기 → 섞기 → 마무리 순으로 난이도가 톱니처럼 오른다.
+enum Phase {
+  /// 손으로 만든 튜토리얼. 실패해도 차감 없음, 길잡이 표시.
+  intro,
+
+  /// 새 규칙만 낮은 수치로.
+  learn,
+
+  /// 이전 챕터 규칙과 조합.
+  mix,
+
+  /// 챕터 유물이 열리는 판.
+  finale,
+}
+
 class Level {
   final List<RuneNode> nodes;
   final List<Edge> edges;
@@ -66,9 +81,14 @@ class Level {
   final int cuts;
   final Hint? hint;
 
-  /// 튜토리얼 챕터 id ('tap', 'ring', 'curse', 'dir', 'absorb', 'deflect').
+  /// 튜토리얼이 가르치는 개념 id ('tap', 'ring', 'curse', 'dir', 'absorb', 'deflect').
   /// null이면 생성 레벨.
-  final String? chapter;
+  final String? lesson;
+
+  /// 캠페인 위치. 캠페인 밖(데일리 등) 레벨은 chapterId 0.
+  final int chapterId;
+  final int stageIndex;
+  final Phase? phase;
 
   /// 굴절 첫 소개 단계: 재봉인 카드는 아직 보여주지 않는다.
   final bool deflectBasic;
@@ -79,9 +99,25 @@ class Level {
     required this.taps,
     required this.cuts,
     this.hint,
-    this.chapter,
+    this.lesson,
+    this.chapterId = 0,
+    this.stageIndex = 0,
+    this.phase,
     this.deflectBasic = false,
   });
 
-  bool get isTutorial => chapter != null;
+  bool get isTutorial => lesson != null;
+
+  Level placedAt(int chapterId, int stageIndex, Phase phase) => Level(
+        nodes: nodes,
+        edges: edges,
+        taps: taps,
+        cuts: cuts,
+        hint: hint,
+        lesson: lesson,
+        chapterId: chapterId,
+        stageIndex: stageIndex,
+        phase: phase,
+        deflectBasic: deflectBasic,
+      );
 }

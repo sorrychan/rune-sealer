@@ -7,7 +7,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 
 import '../core/level.dart';
-import '../levels/hand_levels.dart';
+import '../levels/campaign.dart';
 import 'game_controller.dart';
 import 'particle_pool.dart';
 
@@ -78,6 +78,12 @@ class GamePainter extends CustomPainter {
     _nodes(canvas);
     g.particles.draw(canvas, g.atlas);
     _hint(canvas);
+    if (GameController.showHitAreas) {
+      final hp = Paint()..color = const Color(0x3300FF88);
+      for (final n in g.level.nodes) {
+        canvas.drawCircle(_p(n), g.hitRadius, hp);
+      }
+    }
     canvas.restore();
 
     _hud(canvas, size);
@@ -365,28 +371,32 @@ class GamePainter extends CustomPainter {
 
   // ── HUD: 진행 점 · 남은 탭 · 남은 끊기 ──
   void _hud(Canvas c, Size size) {
-    final total = handLevels.length;
+    // 현재 챕터의 판만 점으로 보여준다. 구간(도입·익히기·섞기·마무리)이 바뀌는 곳에서 간격을 띄운다.
+    final st = g.stage ?? campaign.last;
+    final (first, end) = chapterRange(st.chapter.id);
+    final total = end - first;
+    final cur = g.levelIdx - first;
     final gy = math.max(24.0, g.oy * 0.2);
     final xs = <double>[];
     var acc = 0.0;
     for (var i = 0; i < total; i++) {
-      if (i > 0 && handLevels[i].chapter != handLevels[i - 1].chapter) acc += 9;
+      if (i > 0 && campaign[first + i].phase != campaign[first + i - 1].phase) acc += 7;
       xs.add(acc);
-      acc += 11;
+      acc += 10;
     }
     final x0 = size.width / 2 - (acc + 20) / 2;
     final line = Paint()
       ..strokeWidth = 1
       ..color = _a(gold, 0.25);
     for (var i = 1; i < total; i++) {
-      if (handLevels[i].chapter == handLevels[i - 1].chapter) {
+      if (campaign[first + i].phase == campaign[first + i - 1].phase) {
         c.drawLine(Offset(x0 + xs[i - 1], gy), Offset(x0 + xs[i], gy), line);
       }
     }
     final dot = Paint();
     for (var i = 0; i < total; i++) {
-      dot.color = i < g.levelIdx ? _a(gold, 0.7) : (i == g.levelIdx ? ink : _a(Colors.white, 0.13));
-      c.drawCircle(Offset(x0 + xs[i], gy), i == g.levelIdx ? 3.5 : 2.5, dot);
+      dot.color = i < cur ? _a(gold, 0.7) : (i == cur ? ink : _a(Colors.white, 0.13));
+      c.drawCircle(Offset(x0 + xs[i], gy), i == cur ? 3.5 : 2.5, dot);
     }
     c.save();
     c.translate(x0 + acc + 6, gy);
@@ -396,7 +406,7 @@ class GamePainter extends CustomPainter {
       Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1.3
-        ..color = g.levelIdx >= total ? violet : _a(violet, 0.35),
+        ..color = cur >= total - 1 ? violet : _a(violet, 0.35),
     );
     c.restore();
 
