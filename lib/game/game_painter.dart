@@ -18,6 +18,9 @@ const red = Color(0xFFD4485C);
 const violet = Color(0xFFA987F0);
 const ink = Color(0xFFEFE4CF);
 
+/// 수호 룬·보호막의 규칙 색.
+const silver = Color(0xFFCFD6E4);
+
 Color _a(Color c, double alpha) => c.withAlpha((alpha.clamp(0.0, 1.0) * 255).round());
 
 class GamePainter extends CustomPainter {
@@ -78,6 +81,29 @@ class GamePainter extends CustomPainter {
     _nodes(canvas);
     g.particles.draw(canvas, g.atlas);
     _hint(canvas);
+    final drag = g.shellDrag;
+    if (drag != null) {
+      // 끌고 있는 껍데기. 놓을 수 있는 룬 위에서는 그 룬에 고리를 미리 보여준다.
+      final R = g.runeRadius;
+      final over = g.nodeAt(drag.dx, drag.dy);
+      if (over >= 0 && !g.level.nodes[over].isWarden) {
+        canvas.drawCircle(
+            _p(g.level.nodes[over]),
+            R * 1.2,
+            Paint()
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 2
+              ..color = _a(silver, 0.55));
+      }
+      g.atlas.drawGlow(canvas, GlowColor.silver, drag, R * 1.3, 0.5);
+      canvas.drawCircle(
+          drag,
+          R * 0.62,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 2
+            ..color = silver);
+    }
     if (GameController.showHitAreas) {
       final hp = Paint()..color = const Color(0x3300FF88);
       for (final n in g.level.nodes) {
@@ -310,6 +336,27 @@ class GamePainter extends CustomPainter {
           stroke.color = _a(violet, live ? 0.45 : 0.15);
           c.drawLine(Offset(0, -R * .85), Offset(0, R * .85), stroke);
           c.drawLine(Offset(-R * .72, 0), Offset(R * .72, 0), stroke);
+        case RuneType.warden:
+          final has = g.shells > 0;
+          if (has) g.atlas.drawGlow(c, GlowColor.silver, Offset.zero, R * 1.5, 0.16 + 0.05 * math.sin(g.time * 2.2));
+          final hex = Path();
+          for (var k = 0; k < 6; k++) {
+            final a = -math.pi / 2 + k * math.pi / 3;
+            final pt = Offset(math.cos(a) * R * 0.82, math.sin(a) * R * 0.82);
+            if (k == 0) {
+              hex.moveTo(pt.dx, pt.dy);
+            } else {
+              hex.lineTo(pt.dx, pt.dy);
+            }
+          }
+          hex.close();
+          c.drawPath(hex, fill..color = const Color(0xFF161A22));
+          c.drawPath(hex, stroke..color = _a(silver, has ? 1 : 0.3)..strokeWidth = 1.8);
+          // 남은 껍데기 수만큼 안쪽에 호를 겹친다
+          for (var k = 0; k < g.shells; k++) {
+            c.drawArc(Rect.fromCircle(center: Offset.zero, radius: R * (0.22 + k * 0.17)), -math.pi * 0.85, math.pi * 0.7, false,
+                stroke..color = _a(silver, 0.9)..strokeWidth = 1.6);
+          }
         case RuneType.seal:
           if (g.world.broken[i]) {
             _dashedCircle(c, R * 0.7, 2, 5, stroke..color = _a(gold, 0.14 + v.flash * 0.45)..strokeWidth = 1.3);
@@ -327,6 +374,13 @@ class GamePainter extends CustomPainter {
               c.restore();
             }
           }
+      }
+      // 보호막 껍데기: 룬 종류와 무관하게 바깥에 은백 실선 고리
+      final sh = g.world.shell[i];
+      for (var k = 0; k < sh; k++) {
+        final rr = R * (1.18 + k * 0.16);
+        g.atlas.drawGlow(c, GlowColor.silver, Offset.zero, rr * 1.25, 0.10);
+        c.drawCircle(Offset.zero, rr, stroke..color = _a(silver, 0.9)..strokeWidth = 2);
       }
       if (v.vring > 0) {
         c.drawCircle(Offset.zero, R * (0.7 + (1 - v.vring) * 1.1), stroke..color = _a(violet, v.vring * 0.7)..strokeWidth = 2);
@@ -348,16 +402,25 @@ class GamePainter extends CustomPainter {
 
   // ── 힌트 ──
   void _hint(Canvas c) {
-    final h = g.hint;
-    if (g.state != PlayState.play || h == null || g.idleT < GameController.hintDelay) return;
+    final h = g.hintStep;
+    if (g.state != PlayState.play || g.idleT < GameController.hintDelay || g.shellDrag != null) return;
     final ph = ((g.idleT - GameController.hintDelay) % 2) / 2;
     final R = g.runeRadius;
     final stroke = Paint()
       ..style = PaintingStyle.stroke
       ..strokeCap = StrokeCap.round;
-    if (h.tap != null && !g.world.broken[h.tap!] && g.taps > 0) {
+    if (h.shell != null) {
+      // 수호 룬에서 대상 룬으로 흘러가는 은백 점 + 대상 룬의 고리
+      final wi = g.level.nodes.indexWhere((o) => o.isWarden);
+      final to = _p(g.level.nodes[h.shell!]);
+      if (wi >= 0) {
+        final from = _p(g.level.nodes[wi]);
+        c.drawCircle(Offset.lerp(from, to, ph)!, R * 0.22, Paint()..color = _a(silver, 0.85 * (1 - ph * 0.5)));
+      }
+      c.drawCircle(to, R * 1.2, stroke..color = _a(silver, 0.25 + 0.35 * ph)..strokeWidth = 1.6);
+    } else if (h.tap != null) {
       c.drawCircle(_p(g.level.nodes[h.tap!]), R * (0.9 + ph), stroke..color = _a(ink, (1 - ph) * 0.5)..strokeWidth = 1.5);
-    } else if (h.cut != null && !g.world.cut[h.cut!] && g.cuts > 0) {
+    } else if (h.cut != null) {
       final ed = g.level.edges[h.cut!];
       final a = _p(g.level.nodes[ed.a]), b = _p(g.level.nodes[ed.b]);
       final m = (a + b) / 2;
@@ -434,8 +497,22 @@ class GamePainter extends CustomPainter {
         c.drawLine(Offset(x - 4.5, cy + 5.5), Offset(x + 4.5, cy - 5.5), slash);
       }
     }
+    if (g.maxShells > 0) _hudShells(c, size, ty + (g.maxCuts > 0 ? 40 : 20));
   }
 
   @override
   bool shouldRepaint(covariant GamePainter old) => true;
+
+  /// 남은 보호막 껍데기 (은백 작은 고리). 탭·끊기 줄 아래.
+  void _hudShells(Canvas c, Size size, double y) {
+    final sx = g.hudShakeShell > 0 ? math.sin(g.time * 70) * 4 * g.hudShakeShell / 0.4 : 0.0;
+    final p = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.6;
+    for (var i = 0; i < g.maxShells; i++) {
+      final x = size.width / 2 + (i - (g.maxShells - 1) / 2) * 20 + sx;
+      c.drawArc(Rect.fromCircle(center: Offset(x, y + 2), radius: 5.5), -math.pi * 0.9, math.pi * 0.8, false,
+          p..color = i < g.shells ? silver : _a(silver, 0.22));
+    }
+  }
 }

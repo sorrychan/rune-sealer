@@ -35,6 +35,9 @@ abstract class WorldFx {
   void onAbsorb(int i);
   void onDeflect(int i);
 
+  /// 보호막 껍데기가 힘을 한 번 흡수했다.
+  void onShellAbsorb(int i);
+
   /// i가 -1이면 룬과 무관한 실패(탭 소진 등).
   void onFail(int i);
 }
@@ -49,6 +52,9 @@ class World {
   /// shield: 남은 방패 수 / deflect: 남은 굴절 횟수 / 그 외 0
   late final List<int> sh;
   late final List<bool> cut;
+
+  /// 룬마다 씌워진 보호막 껍데기 수. 한 겹이 (보라색이 아닌) 힘을 한 번 흡수한다.
+  late final List<int> shell;
   late final List<double> len;
   late final List<List<int>> inc;
 
@@ -69,6 +75,7 @@ class World {
                 : 0)
         .toList();
     cut = List<bool>.filled(level.edges.length, false);
+    shell = List<int>.filled(n.length, 0);
     len = level.edges
         .map((ed) => _dist(n[ed.a], n[ed.b]))
         .toList(growable: false);
@@ -93,6 +100,7 @@ class World {
       final toNode = level.nodes[to];
       if (!curse && toNode.isSeal && broken[to]) continue;
       if (curse && !toNode.isSeal) continue; // 굴절 힘은 봉인 룬에만 작용
+      if (toNode.isWarden) continue; // 수호 룬은 힘을 받지 않는다
       queue.add(EnergyEvent(
         t: now + len[k],
         start: now,
@@ -107,6 +115,12 @@ class World {
 
   void _hit(int i, bool curse, int viaEdge) {
     final node = level.nodes[i];
+    if (node.isWarden) return;
+    if (!curse && shell[i] > 0) {
+      shell[i]--;
+      fx?.onShellAbsorb(i);
+      return;
+    }
     switch (node.type) {
       case RuneType.seal:
         if (curse) {
@@ -143,6 +157,8 @@ class World {
         sh[i]--;
         fx?.onDeflect(i);
         _emitFrom(i, true, viaEdge);
+      case RuneType.warden:
+        break;
     }
   }
 
@@ -159,8 +175,16 @@ class World {
       _fail(i);
       return true;
     }
-    if (node.type == RuneType.deflect || broken[i]) return false;
+    if (node.type == RuneType.deflect || node.isWarden || broken[i]) return false;
     _hit(i, false, -1);
+    return true;
+  }
+
+  /// 룬 i에 보호막 껍데기를 한 겹 씌운다. 씌울 수 없는 곳이면 false.
+  bool addShell(int i) {
+    final node = level.nodes[i];
+    if (node.isWarden || (node.isSeal && broken[i]) || shell[i] >= 3) return false;
+    shell[i]++;
     return true;
   }
 

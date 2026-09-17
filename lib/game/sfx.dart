@@ -11,6 +11,14 @@ import 'package:flutter/services.dart';
 class Sfx {
   Sfx._();
 
+  /// 설정 화면에서 바꾼다 (ProgressStore가 적용). 사운드 엔진을 붙일 때 [tone]에서 soundOn을 확인할 것.
+  static bool soundOn = true;
+  static bool hapticsOn = true;
+
+  static void _h(Future<void> Function() f) {
+    if (hapticsOn) f();
+  }
+
   static const scale = <double>[392, 440, 523.25, 587.33, 659.25, 783.99, 880];
 
   /// [freq] Hz, [dur] 초. 사운드 엔진 연결 전까지는 아무것도 하지 않는다.
@@ -18,46 +26,51 @@ class Sfx {
 
   static void chain(int step) {
     tone(scale[step.clamp(0, scale.length - 1)], 0.45);
-    HapticFeedback.lightImpact();
+    _h(HapticFeedback.lightImpact);
   }
 
   static void ring() {
     tone(262, 0.15, gain: 0.06);
-    HapticFeedback.selectionClick();
+    _h(HapticFeedback.selectionClick);
   }
 
   static void reseal() {
     tone(196, 0.3, gain: 0.07);
-    HapticFeedback.mediumImpact();
+    _h(HapticFeedback.mediumImpact);
   }
 
   static void absorb() {
     tone(330, 0.25, gain: 0.06);
-    HapticFeedback.selectionClick();
+    _h(HapticFeedback.selectionClick);
   }
 
   static void deflect() => tone(700, 0.25, gain: 0.06);
 
   static void cut() {
     tone(1200, 0.16, gain: 0.05);
-    HapticFeedback.selectionClick();
+    _h(HapticFeedback.selectionClick);
   }
 
   static void denied() {
     tone(160, 0.1, gain: 0.04);
-    HapticFeedback.selectionClick();
+    _h(HapticFeedback.selectionClick);
   }
 
   static void fail() {
     tone(120, 0.5, gain: 0.05);
-    HapticFeedback.heavyImpact();
+    _h(HapticFeedback.heavyImpact);
   }
 
   static void win() {
     for (var j = 0; j < 3; j++) {
       Future.delayed(Duration(milliseconds: j * 110), () => tone(scale[j * 2], 0.8, gain: 0.07));
     }
-    HapticFeedback.mediumImpact();
+    _h(HapticFeedback.mediumImpact);
+  }
+
+  static void shell() {
+    tone(988, 0.2, gain: 0.05);
+    _h(HapticFeedback.lightImpact);
   }
 
   static void ui() => tone(600, 0.05, gain: 0.03);

@@ -1,7 +1,7 @@
 """rune_seal core의 Python 포트 (검증·튜닝용). lib/core/*.dart 와 1:1."""
 import math
 M = 0xFFFFFFFF
-SEAL, CURSE, SHIELD, DEFLECT = 'seal', 'curse', 'shield', 'deflect'
+SEAL, CURSE, SHIELD, DEFLECT, WARDEN = 'seal', 'curse', 'shield', 'deflect', 'warden'
 
 def hash_string(s):
     h = 2166136261
@@ -37,7 +37,7 @@ class Edge:
     def other(s, i): return s.b if s.a == i else s.a
 
 class Level:
-    def __init__(s, nodes, edges, taps=0, cuts=0): s.nodes, s.edges, s.taps, s.cuts = nodes, edges, taps, cuts
+    def __init__(s, nodes, edges, taps=0, cuts=0, shells=0): s.nodes, s.edges, s.taps, s.cuts, s.shells = nodes, edges, taps, cuts, shells
 
 def seg_cross(ax, ay, bx, by, cx, cy, dx, dy):
     d = (bx - ax) * (dy - cy) - (by - ay) * (dx - cx)
@@ -66,7 +66,13 @@ class World:
         s.inc = [[] for _ in n]
         for k, e in enumerate(level.edges):
             s.inc[e.a].append(k); s.inc[e.b].append(k)
+        s.shell = [0] * len(n)
         s.queue = []; s.seq = 0; s.now = 0.0; s.failed = False
+
+    def add_shell(s, i):
+        n = s.level.nodes[i]
+        if n.type == WARDEN or (n.is_seal and s.broken[i]) or s.shell[i] >= 3: return False
+        s.shell[i] += 1; return True
 
     def emit_from(s, i, curse, except_edge):
         for k in s.inc[i]:
@@ -76,10 +82,14 @@ class World:
             to = e.other(i); tn = s.level.nodes[to]
             if not curse and tn.is_seal and s.broken[to]: continue
             if curse and not tn.is_seal: continue
+            if tn.type == WARDEN: continue
             s.queue.append((s.now + s.len[k], s.seq, to, k, curse)); s.seq += 1
 
     def hit(s, i, curse, via):
         t = s.level.nodes[i].type
+        if t == WARDEN: return
+        if not curse and s.shell[i] > 0:
+            s.shell[i] -= 1; return
         if t == SEAL:
             if curse:
                 if s.broken[i]: s.broken[i] = False; s.hp[i] = 1
@@ -104,7 +114,7 @@ class World:
     def tap(s, i):
         n = s.level.nodes[i]
         if n.curse_like: s.fail(); return True
-        if n.type == DEFLECT or s.broken[i]: return False
+        if n.type == DEFLECT or n.type == WARDEN or s.broken[i]: return False
         s.hit(i, False, -1); return True
 
     def run(s):
@@ -125,13 +135,13 @@ class World:
 
 class Budget(Exception): pass
 
-def solve(level, max_taps, max_cuts, budget=200000):
+def solve(level, max_taps, max_cuts, budget=200000, max_shells=0):
     n = level.nodes
     seals = [i for i, o in enumerate(n) if o.is_seal]
     cands = []
     for k, e in enumerate(level.edges):
         na, nb = n[e.a], n[e.b]
-        if na.is_seal and nb.is_seal: continue
+        if (na.is_seal or na.type == WARDEN) and (nb.is_seal or nb.type == WARDEN): continue
         if e.directed and na.curse_like and nb.is_seal: continue
         cands.append(k)
     subsets = []
@@ -142,11 +152,24 @@ def solve(level, max_taps, max_cuts, budget=200000):
             cur.append(cands[i]); rs(i + 1, cur); cur.pop()
     rs(0, [])
     subsets.sort(key=lambda x: (len(x), x))
+    targets = [i for i, o in enumerate(n) if o.type != WARDEN]
+    shell_sets = []
+    def rsh(start, cur):
+        shell_sets.append(list(cur))
+        if len(cur) >= max_shells: return
+        for i in range(start, len(targets)):
+            cur.append(targets[i]); rsh(i, cur); cur.pop()
+    rsh(0, [])
+    preps = [(cs, ss) for cs in subsets for ss in shell_sets]
+    preps.sort(key=lambda p: (len(p[0]) + len(p[1]), len(p[1]), p[0], p[1]))
     used = [0]
-    def test(cs, taps):
+    def test(prep, taps):
         used[0] += 1
+        cs, ss = prep
         w = World(level)
         for k in cs: w.cut[k] = True
+        for i in ss:
+            if not w.add_shell(i): return False
         for t in taps:
             w.now = 0.0
             if not w.tap(t): return False
@@ -154,7 +177,7 @@ def solve(level, max_taps, max_cuts, budget=200000):
             if w.failed: return False
         return w.solved
     for k in range(1, max_taps + 1):
-        for cs in subsets:
+        for cs in preps:
             cur = []; found = [None]
             def rec(start):
                 if found[0] is not None or used[0] > budget: return
@@ -165,7 +188,7 @@ def solve(level, max_taps, max_cuts, budget=200000):
                 while i < len(seals) and found[0] is None:
                     cur.append(seals[i]); rec(i); cur.pop(); i += 1
             rec(0)
-            if found[0] is not None: return (k, len(cs), cs, found[0])
+            if found[0] is not None: return (k, len(cs[0]), cs[0], found[0], cs[1])
             if used[0] > budget: return None
     return None
 
@@ -238,11 +261,13 @@ def generate_from_spec(seed, sp):
                 v = r.next()
                 o.hp = 3 if v < hp3 else (2 if v < hp3 + hp2 else 1)
         lv = Level(nodes, edges)
-        res = solve(lv, 4, 3, 6000)
+        shell_cap = sp.get('shellCap', 0)
+        res = solve(lv, 4, sp.get('cutCap', 3), 6000 if shell_cap == 0 else 30000, shell_cap)
         if res is None: continue
-        moves = res[0] + res[1]
+        moves = res[0] + res[1] + len(res[4])
         if moves < sp['minMoves'] or moves > sp['maxMoves'] or res[1] < sp.get('minCuts', 0): continue
-        lv.taps, lv.cuts = res[0], res[1]
+        if len(res[4]) < sp.get('minShells', 0): continue
+        lv.taps, lv.cuts, lv.shells = res[0], res[1], len(res[4])
         if sum(o.hp - 1 for o in nodes if o.is_seal) < sp.get('minRings', 0): continue
         sc = difficulty(lv)
         if sc < sp.get('minScore', 0) or sc > sp.get('maxScore', 99): continue
@@ -252,5 +277,5 @@ def generate_from_spec(seed, sp):
 
 def difficulty(lv):
     n = lv.nodes
-    return (lv.taps + lv.cuts + 0.5 * max(0, len(n) - 5) + sum(not o.is_seal for o in n)
+    return (lv.taps + lv.cuts + lv.shells + 0.5 * max(0, len(n) - 5) + sum(not o.is_seal and o.type != WARDEN for o in n)
             + 0.5 * sum(o.hp - 1 for o in n if o.is_seal) + 0.25 * min(4, sum(e.directed for e in lv.edges)))

@@ -13,6 +13,10 @@ enum RuneType {
 
   /// 보라 굴절 룬. 받은 힘을 한 번 튕겨 보내 이웃 룬에 봉인 고리를 씌운다.
   deflect,
+
+  /// 은백 수호 룬. 힘이 닿아도 아무 일 없고 누를 수도 없다.
+  /// 여기서 보호막 껍데기를 끌어다 다른 룬에 씌운다 (개수는 [Level.shells]).
+  warden,
 }
 
 class RuneNode {
@@ -31,6 +35,7 @@ class RuneNode {
 
   bool get isSeal => type == RuneType.seal;
   bool get isCurseLike => type == RuneType.curse || type == RuneType.shield;
+  bool get isWarden => type == RuneType.warden;
 
   RuneNode copyWith({RuneType? type, int? hp, int? shield}) => RuneNode(
         x,
@@ -56,7 +61,8 @@ class Edge {
 class Hint {
   final int? tap; // 눌러야 할 룬 인덱스
   final int? cut; // 끊어야 할 선 인덱스
-  const Hint({this.tap, this.cut});
+  final int? shell; // 보호막을 씌워야 할 룬 인덱스
+  const Hint({this.tap, this.cut, this.shell});
 }
 
 /// 챕터 안에서의 구간. 도입 → 익히기 → 섞기 → 마무리 순으로 난이도가 톱니처럼 오른다.
@@ -72,6 +78,9 @@ enum Phase {
 
   /// 챕터 유물이 열리는 판.
   finale,
+
+  /// 마무리 뒤에 열리는 선택 도전. 다음 유물 해금과 무관.
+  trial,
 }
 
 class Level {
@@ -79,6 +88,9 @@ class Level {
   final List<Edge> edges;
   final int taps;
   final int cuts;
+
+  /// 쓸 수 있는 보호막 껍데기 수. 0이면 수호 룬이 없는 판.
+  final int shells;
   final Hint? hint;
 
   /// 튜토리얼이 가르치는 개념 id ('tap', 'ring', 'curse', 'dir', 'absorb', 'deflect').
@@ -98,6 +110,7 @@ class Level {
     required this.edges,
     required this.taps,
     required this.cuts,
+    this.shells = 0,
     this.hint,
     this.lesson,
     this.chapterId = 0,
@@ -113,6 +126,7 @@ class Level {
         edges: edges,
         taps: taps,
         cuts: cuts,
+        shells: shells,
         hint: hint,
         lesson: lesson,
         chapterId: chapterId,

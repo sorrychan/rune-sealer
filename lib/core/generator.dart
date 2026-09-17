@@ -212,6 +212,9 @@ class GenSpec {
   final int minCuts;
   final int minSeals;
 
+  /// 솔버에 허용하는 끊기·보호막 상한과 보호막 하한. 보호막 챕터는 끊기를 줄여야 껍데기가 의미를 갖는다.
+  final int cutCap, shellCap, minShells;
+
   /// 봉인 고리 총합 하한 (섞기 구간에서 고리가 실제로 나오게 한다).
   final int minRings;
 
@@ -229,6 +232,9 @@ class GenSpec {
     required this.maxMoves,
     this.minCuts = 0,
     this.minSeals = 4,
+    this.cutCap = 3,
+    this.shellCap = 0,
+    this.minShells = 0,
     this.minRings = 0,
     this.minScore = 0,
     this.maxScore = 99,
@@ -289,16 +295,20 @@ Level? generateFromSpec(String seed, GenSpec spec) {
     }
 
     final draft = Level(nodes: nodes, edges: edges, taps: 0, cuts: 0);
-    final res = solveLevel(draft, 4, 3, 6000);
+    final res = solveLevel(draft, 4, spec.cutCap, spec.shellCap == 0 ? 6000 : 30000, spec.shellCap);
     if (res == null) continue;
-    final moves = res.taps + res.cuts;
+    final moves = res.taps + res.cuts + res.shells;
     if (moves < spec.minMoves || moves > spec.maxMoves || res.cuts < spec.minCuts) continue;
+    if (res.shells < spec.minShells) continue;
     final level = Level(
       nodes: nodes,
       edges: edges,
       taps: res.taps,
       cuts: res.cuts,
-      hint: res.cuts > 0 ? Hint(cut: res.cutSet[0]) : Hint(tap: res.tapOrder[0]),
+      shells: res.shells,
+      hint: res.shells > 0
+          ? Hint(shell: res.shellSet[0])
+          : (res.cuts > 0 ? Hint(cut: res.cutSet[0]) : Hint(tap: res.tapOrder[0])),
     );
     if (ringCount(level) < spec.minRings) continue;
     final score = difficultyOf(level);
@@ -315,10 +325,11 @@ int ringCount(Level level) => level.nodes.where((o) => o.isSeal).fold(0, (a, o) 
 /// 절대값보다 "구간 안에서 급격히 뛰지 않는가"를 보는 용도 (test/campaign_test.dart).
 double difficultyOf(Level level) {
   final n = level.nodes;
-  final specials = n.where((o) => !o.isSeal).length;
+  final specials = n.where((o) => !o.isSeal && !o.isWarden).length;
   final directed = level.edges.where((ed) => ed.directed).length;
   return level.taps +
       level.cuts +
+      level.shells +
       0.5 * math.max(0, n.length - 5) +
       specials +
       0.5 * ringCount(level) +

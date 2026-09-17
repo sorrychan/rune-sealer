@@ -97,6 +97,34 @@ const handLevels = <Level>[
     edges: [Edge(0, 1), Edge(1, 2), Edge(2, 3), Edge(4, 0), Edge(4, 1), Edge(4, 3)],
     taps: 1, cuts: 1, hint: Hint(cut: 5),
   ),
+  // ── 7. 수호 룬과 보호막 ──
+  Level(
+    lesson: 'shell',
+    nodes: [RuneNode(.2, .55), RuneNode(.5, .55), RuneNode(.8, .55, type: RuneType.curse), RuneNode(.5, .2, type: RuneType.warden)],
+    edges: [Edge(0, 1), Edge(1, 2)],
+    taps: 1, cuts: 0, shells: 1, hint: Hint(shell: 2, tap: 0),
+  ),
+  Level(
+    lesson: 'shell',
+    nodes: [RuneNode(.2, .5), RuneNode(.5, .5), RuneNode(.8, .25, type: RuneType.curse), RuneNode(.8, .75, type: RuneType.curse), RuneNode(.2, .15, type: RuneType.warden)],
+    edges: [Edge(0, 1), Edge(1, 2), Edge(1, 3)],
+    taps: 1, cuts: 1, shells: 1, hint: Hint(shell: 3, cut: 1, tap: 0),
+  ),
+  Level(
+    lesson: 'shell',
+    nodes: [RuneNode(.18, .5), RuneNode(.45, .25), RuneNode(.45, .75), RuneNode(.75, .5, type: RuneType.curse), RuneNode(.85, .15, type: RuneType.warden)],
+    edges: [Edge(0, 1), Edge(0, 2), Edge(1, 3), Edge(2, 3)],
+    taps: 1, cuts: 0, shells: 2, hint: Hint(shell: 3, tap: 0),
+  ),
+  Level(
+    lesson: 'shell',
+    nodes: [
+      RuneNode(.5, .18), RuneNode(.2, .45), RuneNode(.8, .45, hp: 2), RuneNode(.5, .75),
+      RuneNode(.5, .45, type: RuneType.curse), RuneNode(.85, .82, type: RuneType.shield), RuneNode(.15, .82, type: RuneType.warden),
+    ],
+    edges: [Edge(0, 1), Edge(0, 2), Edge(1, 3), Edge(2, 3), Edge(0, 4), Edge(2, 5), Edge(3, 5)],
+    taps: 1, cuts: 1, shells: 1, hint: Hint(shell: 5, cut: 4, tap: 0),
+  ),
 ];
 
 class MechanicInfo {
@@ -114,6 +142,7 @@ const mechanicInfo = <String, MechanicInfo>{
   'dir': MechanicInfo('흐르는 선', '화살표가 흐르는 선은 한쪽으로만 힘을 보냅니다. 반대쪽 룬이 깨져도 거꾸로 흐르지 않습니다.'),
   'absorb': MechanicInfo('방패 저주', '점선 방패를 두른 저주 룬은 첫 번째 힘을 흡수합니다. 두 번째 힘이 닿으면 실패하니, 한 줄은 남겨 둬도 됩니다.'),
   'deflect': MechanicInfo('굴절 룬', '보라색 룬은 받은 힘을 다른 선으로 튕겨 보냅니다. 튕겨 나간 보라색 힘이 닿은 금색 룬에는 봉인 고리가 하나 더 생깁니다. 한 번 눌러서 직접 확인해 보세요.'),
+  'shell': MechanicInfo('수호 룬과 보호막', '은백색 수호 룬에서 껍데기를 끌어다 원하는 룬에 씌울 수 있습니다. 껍데기 한 겹은 닿는 힘을 한 번 막아 줍니다. 저주 룬에 씌우면 한 번은 안전하고, 봉인 룬에 씌우면 힘이 거기서 멈춥니다. 은백 점은 남은 껍데기 수입니다.'),
   'reseal': MechanicInfo('다시 봉인', '굴절 룬은 딱 한 번만 힘을 튕기고 빛을 잃습니다. 보라색 힘이 이미 깨진 룬에 닿으면 그 룬은 다시 봉인되니, 힘이 도착하는 순서를 지켜보세요.'),
 };
 
@@ -127,6 +156,7 @@ List<String> mechanicsOf(Level level) {
   if (level.cuts > 0) m.add('cut');
   if (level.edges.any((ed) => ed.directed)) m.add('dir');
   if (level.nodes.any((o) => o.type == RuneType.shield)) m.add('absorb');
+  if (level.shells > 0) m.add('shell');
   if (level.nodes.any((o) => o.type == RuneType.deflect)) {
     m.add('deflect');
     if (!level.deflectBasic) m.add('reseal');

@@ -3,18 +3,26 @@
 /// 입력 규칙: 손을 14px 이상 움직이면 드래그(선 끊기), 아니면 탭(룬 깨기).
 library;
 
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 
 import '../levels/hand_levels.dart';
 import 'game_controller.dart';
 import 'game_painter.dart';
-import 'menu_overlay.dart';
 import 'rune_icons.dart';
+import '../app/routes.dart';
+import '../screens/title_screen.dart';
 
 class GameScreen extends StatefulWidget {
   final GameController controller;
-  const GameScreen({super.key, required this.controller});
+
+  /// 시작할 판 (campaign 인덱스, 또는 데일리면 [GameController.dailyStart]).
+  final int startIndex;
+
+  /// 첫 실행: 메뉴 없이 곧장 첫 판. '룬과 연쇄'를 끝내면 타이틀로 넘어간다.
+  final bool coldOpen;
+  const GameScreen({super.key, required this.controller, this.startIndex = 0, this.coldOpen = false});
 
   @override
   State<GameScreen> createState() => _GameScreenState();
@@ -28,6 +36,7 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
   int? _pointerId;
   Offset? _start, _lastPos;
   bool _slashing = false;
+  bool _shellDragging = false;
   final List<(Offset, double)> _trail = [];
 
   GameController get g => widget.controller;
@@ -35,6 +44,15 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
   @override
   void initState() {
     super.initState();
+    g.onColdOpenEnd = () {
+      if (!mounted) return;
+      Navigator.of(context).pushReplacement(fadeRoute(TitleScreen(controller: g)));
+    };
+    g.onChapterEnd = (_) {
+      if (!mounted) return;
+      Navigator.of(context).maybePop();
+    };
+    g.start(widget.startIndex, coldOpen: widget.coldOpen);
     _ticker = createTicker(_tick)..start();
   }
 
@@ -47,15 +65,20 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
 
   @override
   void dispose() {
+    g.onColdOpenEnd = null;
+    g.onChapterEnd = null;
+    g.cancelShellDrag();
     _ticker.dispose();
     super.dispose();
   }
 
   void _down(PointerDownEvent ev) {
-    if (_pointerId != null || g.cardOpen || g.menuOpen) return;
+    if (_pointerId != null || g.cardOpen) return;
     _pointerId = ev.pointer;
     _start = _lastPos = ev.localPosition;
     _slashing = false;
+    // 수호 룬 위에서 시작한 제스처는 껍데기 끌기, 그 밖은 탭 또는 선 끊기
+    _shellDragging = g.beginShellDrag(ev.localPosition.dx, ev.localPosition.dy);
     _trail
       ..clear()
       ..add((ev.localPosition, g.time));
@@ -64,6 +87,11 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
   void _move(PointerMoveEvent ev) {
     if (ev.pointer != _pointerId) return;
     final pos = ev.localPosition;
+    if (_shellDragging) {
+      g.moveShellDrag(pos.dx, pos.dy);
+      _lastPos = pos;
+      return;
+    }
     if (!_slashing && (pos - _start!).distance > 14) _slashing = true;
     if (_slashing) {
       _trail.add((pos, g.time));
@@ -74,7 +102,16 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
 
   void _up(PointerEvent ev) {
     if (ev.pointer != _pointerId) return;
-    if (!_slashing) g.tapAt(_start!.dx, _start!.dy);
+    if (_shellDragging) {
+      if (ev is PointerCancelEvent) {
+        g.cancelShellDrag();
+      } else {
+        g.endShellDrag(ev.localPosition.dx, ev.localPosition.dy);
+      }
+      _shellDragging = false;
+    } else if (!_slashing) {
+      g.tapAt(_start!.dx, _start!.dy);
+    }
     _pointerId = null;
   }
 
@@ -105,7 +142,6 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
             child: _ControlBar(g: g),
           ),
           _MechanicCard(g: g),
-          MenuOverlay(g: g),
         ],
       ),
     );
@@ -146,15 +182,21 @@ class _ControlBar extends StatelessWidget {
       builder: (context, _) => Row(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          _RoundButton(icon: Icons.apps_rounded, label: '챕터 선택', onTap: () => g.openMenu(MenuPage.chapters)),
-          const SizedBox(width: 22),
-          _RoundButton(icon: Icons.chevron_left_rounded, label: '이전 단계', onTap: g.prev),
-          const SizedBox(width: 22),
+          if (!g.coldOpen) ...[
+            _RoundButton(icon: Icons.arrow_back_rounded, label: '나가기', onTap: () => Navigator.of(context).maybePop()),
+            const SizedBox(width: 22),
+          ],
+          if (kDebugMode) ...[
+            _RoundButton(icon: Icons.chevron_left_rounded, label: '이전 단계 (개발용)', onTap: g.prev),
+            const SizedBox(width: 22),
+          ],
           _RoundButton(icon: Icons.refresh_rounded, label: '다시 하기', onTap: g.restart),
           const SizedBox(width: 22),
           _RoundButton(icon: Icons.question_mark_rounded, label: '규칙 보기', onTap: g.showHelp),
-          const SizedBox(width: 22),
-          _RoundButton(icon: Icons.chevron_right_rounded, label: '다음 단계', onTap: g.next),
+          if (kDebugMode) ...[
+            const SizedBox(width: 22),
+            _RoundButton(icon: Icons.chevron_right_rounded, label: '다음 단계 (개발용)', onTap: g.next),
+          ],
         ],
       ),
     );

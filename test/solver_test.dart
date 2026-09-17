@@ -11,10 +11,11 @@ void main() {
   test('모든 튜토리얼 레벨은 설정된 탭·끊기 수가 최소 해와 일치한다', () {
     for (var i = 0; i < handLevels.length; i++) {
       final L = handLevels[i];
-      final r = solveLevel(L, 5, L.cuts, 2000000);
+      final r = solveLevel(L, 5, L.cuts, 2000000, L.shells);
       expect(r, isNotNull, reason: 'level ${i + 1} unsolvable');
       expect(r!.taps, L.taps, reason: 'level ${i + 1} taps');
       expect(r.cuts, L.cuts, reason: 'level ${i + 1} cuts');
+      expect(r.shells, L.shells, reason: 'level ${i + 1} shells');
     }
   });
 
@@ -54,6 +55,34 @@ void main() {
     }
   });
 
+  test('보호막: 껍데기 한 겹이 힘을 한 번 흡수한다', () {
+    final L = handLevels.firstWhere((l) => l.lesson == 'shell');
+    final bare = World(L);
+    bare.tap(0);
+    bare.step(double.infinity);
+    expect(bare.failed, true, reason: '껍데기 없이는 저주에 닿아 실패');
+
+    final log = <String>[];
+    final w = World(L, _Log(log));
+    expect(w.addShell(3), false, reason: '수호 룬에는 씌울 수 없다');
+    expect(w.addShell(2), true);
+    w.tap(0);
+    w.step(double.infinity);
+    expect(log, ['break0', 'break1', 'shell2']);
+    expect(w.solved, true);
+  });
+
+  test('보호막: 봉인 룬에 씌우면 힘이 거기서 멈춘다', () {
+    final L = handLevels.firstWhere((l) => l.lesson == 'shell');
+    final w = World(L);
+    w.addShell(1);
+    w.tap(0);
+    w.step(double.infinity);
+    expect(w.broken[1], false);
+    expect(w.failed, false);
+    expect(w.solved, false);
+  });
+
   test('생성기는 같은 시드에 같은 레벨을 내고 풀 수 있다', () {
     for (var k = 0; k < 12; k++) {
       final a1 = generateLevel('2026-9-17#$k/0', k);
@@ -81,6 +110,8 @@ class _Log implements WorldFx {
   void onAbsorb(int i) => log.add('absorb$i');
   @override
   void onDeflect(int i) => log.add('deflect$i');
+  @override
+  void onShellAbsorb(int i) => log.add('shell$i');
   @override
   void onFail(int i) => log.add('fail');
 }

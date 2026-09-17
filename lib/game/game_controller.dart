@@ -5,10 +5,11 @@
 library;
 
 import 'dart:math' as math;
+import 'dart:ui' show Offset;
 
 import 'package:flutter/foundation.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
+import '../app/progress_store.dart';
 import '../core/generator.dart';
 import '../core/level.dart';
 import '../core/world.dart';
@@ -18,9 +19,6 @@ import 'particle_pool.dart';
 import 'sfx.dart';
 
 enum PlayState { play, win, fail }
-
-/// 게임 위에 덮이는 메뉴. none이면 판을 플레이 중.
-enum MenuPage { none, title, chapters }
 
 class NodeVis {
   double flash = 0, vflash = 0, vring = 0, wob = 0, cursed = 0;
@@ -40,9 +38,16 @@ class GameController extends ChangeNotifier implements WorldFx {
 
   final GlowAtlas atlas;
   final ParticlePool particles = ParticlePool();
-  SharedPreferences? _prefs;
+  final ProgressStore store;
 
-  GameController(this.atlas);
+  GameController(this.atlas, this.store);
+
+  // ── 화면 전환 요청 (GameScreen이 채운다) ──
+  /// 콜드 오픈(첫 실행의 '룬과 연쇄' 3판)이 끝났다 → 타이틀로.
+  VoidCallback? onColdOpenEnd;
+
+  /// 유물의 마무리 판 또는 마지막 판을 깼다 → 그 유물의 스테이지 선택으로.
+  void Function(int chapterId)? onChapterEnd;
 
   // ── 레이아웃 (픽셀) ──
   double width = 0, height = 0, boardSize = 0, ox = 0, oy = 0;
@@ -71,70 +76,38 @@ class GameController extends ChangeNotifier implements WorldFx {
 
   // ── 진행 ──
   int levelIdx = 0;
-  List<String> seen = [];
   final Map<int, Level> _genCache = {};
 
   late Level level;
   late World world;
   late List<NodeVis> vis;
   late List<EdgeVis> edgeVis;
-  int taps = 0, cuts = 0, maxTaps = 0, maxCuts = 0;
+  int taps = 0, cuts = 0, shells = 0, maxTaps = 0, maxCuts = 0, maxShells = 0;
   PlayState state = PlayState.play;
   double stateT = 0, idleT = 0, clock = 0, time = 0;
   int chainStep = 0;
-  double shakeT = 0, hudShakeTap = 0, hudShakeCut = 0, winRing = 0, failFlash = 0, levelFade = 0;
+  double shakeT = 0, hudShakeTap = 0, hudShakeCut = 0, hudShakeShell = 0, winRing = 0, failFlash = 0, levelFade = 0;
   bool _lastFailed = false;
   double _acc = 0;
 
-  bool get isTutorial => level.isTutorial;
+  /// 끌고 있는 보호막 껍데기의 화면 위치. null이면 끌고 있지 않다.
+  Offset? shellDrag;
 
-  // ── 타이틀 · 챕터 선택 ──
-  // 첫 실행은 메뉴 없이 곧장 첫 판(콜드 오픈). '룬과 연쇄' 3판을 끝내면 타이틀이 처음 나오고,
-  // 그 뒤로는 앱을 켤 때마다 타이틀에서 시작한다.
-  MenuPage menu = MenuPage.none;
-  bool titleSeen = false;
-  int maxIdx = 0; // 도달한 가장 먼 판
-  bool get menuOpen => menu != MenuPage.none;
+  /// 이번 판을 실패·다시 하기 없이 풀고 있는가 ("완벽" 기록 조건).
+  bool _cleanRun = true;
+
+  /// 첫 실행의 콜드 오픈 중인가.
+  bool coldOpen = false;
+
+  /// 화면 전환을 요청한 뒤. 화면이 닫히는 동안 같은 요청이 반복되지 않게 시뮬레이션을 멈춘다.
+  bool _exited = false;
+
+  bool get isTutorial => level.isTutorial;
 
   /// 콜드 오픈이 끝나는 자리: 첫 개념('tap') 튜토리얼 다음 판.
   static final int coldOpenEnd = campaign.indexWhere((s) => s.level.lesson != 'tap');
 
-  bool get _coldOpenFirst => !titleSeen && levelIdx == 0 && !seen.contains('tap');
-
-  bool chapterUnlocked(int chapterId) => chapterRange(chapterId).$1 <= maxIdx;
-
-  /// 챕터에서 깬 판 수.
-  int chapterCleared(int chapterId) {
-    final (a, b) = chapterRange(chapterId);
-    return (maxIdx - a).clamp(0, b - a).toInt();
-  }
-
-  void openMenu(MenuPage page) {
-    menu = page;
-    if (page == MenuPage.title && !titleSeen) {
-      titleSeen = true;
-      _prefs?.setBool('titleSeen', true);
-    }
-    notifyListeners();
-  }
-
-  void closeMenu() {
-    menu = MenuPage.none;
-    idleT = 0;
-    Sfx.ui();
-    notifyListeners();
-  }
-
-  /// 챕터 선택: 진행 중인 챕터면 이어서, 이미 끝낸 챕터면 처음부터.
-  void enterChapter(int chapterId) {
-    if (!chapterUnlocked(chapterId)) {
-      Sfx.denied();
-      return;
-    }
-    final (a, b) = chapterRange(chapterId);
-    load(maxIdx >= a && maxIdx < b ? maxIdx : a);
-    closeMenu();
-  }
+  bool get _coldOpenFirst => coldOpen && levelIdx == 0 && !store.hasSeen('tap');
 
   /// 캠페인 안이면 현재 자리, 캠페인을 넘어선 데일리 구간이면 null.
   StageRef? get stage => levelIdx < campaign.length ? campaign[levelIdx] : null;
@@ -147,16 +120,6 @@ class GameController extends ChangeNotifier implements WorldFx {
   bool get cardOpen => cardQueue.isNotEmpty;
   String? get currentCard => cardQueue.isEmpty ? null : cardQueue.first;
   int get cardIndex => cardTotal - cardQueue.length + 1;
-
-  Future<void> init() async {
-    _prefs = await SharedPreferences.getInstance();
-    levelIdx = _prefs!.getInt('stage') ?? 0; // 'level'은 챕터 개편 전 21단계 기준이라 버린다
-    seen = _prefs!.getStringList('seen') ?? [];
-    titleSeen = _prefs!.getBool('titleSeen') ?? false;
-    maxIdx = _prefs!.getInt('maxStage') ?? levelIdx;
-    load(levelIdx);
-    if (titleSeen) menu = MenuPage.title;
-  }
 
   String get _dayKey {
     final d = DateTime.now();
@@ -175,19 +138,29 @@ class GameController extends ChangeNotifier implements WorldFx {
     });
   }
 
+  /// 화면에서 판에 들어올 때 부른다.
+  void start(int i, {bool coldOpen = false}) {
+    this.coldOpen = coldOpen;
+    _exited = false;
+    _cleanRun = true;
+    _lastFailed = false;
+    load(i);
+  }
+
+  /// 데일리(캠페인 뒤 끝없는 생성 판)의 첫 자리.
+  static int get dailyStart => campaign.length;
+
   void load(int i) {
     levelIdx = math.max(0, i);
-    _prefs?.setInt('stage', levelIdx);
-    if (levelIdx > maxIdx) {
-      maxIdx = levelIdx;
-      _prefs?.setInt('maxStage', maxIdx);
-    }
+    store.setLastStage(levelIdx);
     level = levelAt(levelIdx);
     world = World(level, this);
     vis = List.generate(level.nodes.length, (k) => NodeVis(k % 4));
     edgeVis = List.generate(level.edges.length, (_) => EdgeVis());
     taps = maxTaps = level.taps;
     cuts = maxCuts = level.cuts;
+    shells = maxShells = level.shells;
+    shellDrag = null;
     state = PlayState.play;
     stateT = 0;
     // 튜토리얼에서 실패한 직후에는 길잡이를 바로 보여준다 (차감 없음)
@@ -202,7 +175,7 @@ class GameController extends ChangeNotifier implements WorldFx {
     winRing = 0;
     levelFade = 1;
     particles.clear();
-    final fresh = mechanicsOf(level).where((m) => !seen.contains(m)).toList();
+    final fresh = mechanicsOf(level).where((m) => !store.hasSeen(m)).toList();
     if (fresh.isNotEmpty && !coldFirst) openCard(fresh, markSeen: true);
     notifyListeners();
   }
@@ -219,29 +192,53 @@ class GameController extends ChangeNotifier implements WorldFx {
   void closeCardStep() {
     if (cardQueue.isEmpty) return;
     final m = cardQueue.removeAt(0);
-    if (_cardMarkSeen && !seen.contains(m)) {
-      seen.add(m);
-      _prefs?.setStringList('seen', seen);
-    }
+    if (_cardMarkSeen) store.markSeen(m);
     if (cardQueue.isEmpty) idleT = 0;
     Sfx.ui();
     notifyListeners();
   }
 
-  /// 클리어 연출이 끝난 뒤. 콜드 오픈이 끝났거나 챕터를 마쳤으면 메뉴를 거쳐 간다.
+  /// 클리어 연출이 끝난 뒤: 기록하고 다음 판 또는 다른 화면으로.
   void _afterWin() {
-    final finishedChapter = stage?.phase == Phase.finale;
-    final next = levelIdx + 1;
-    load(next);
-    if (!titleSeen && next == coldOpenEnd) {
-      openMenu(MenuPage.title);
-    } else if (finishedChapter) {
-      openMenu(MenuPage.chapters);
+    final st = stage;
+    if (st == null) {
+      _cleanRun = true;
+      load(levelIdx + 1); // 데일리: 계속 이어진다
+      return;
     }
+    store.markCleared(st, perfect: _cleanRun);
+    _cleanRun = true;
+    final next = levelIdx + 1;
+    if (coldOpen && next == coldOpenEnd) {
+      coldOpen = false;
+      store.markTitleSeen();
+      final cb = onColdOpenEnd;
+      if (cb != null) {
+        _exited = true;
+        cb();
+        return;
+      }
+    }
+    final lastOfChapter = next >= campaign.length || campaign[next].chapter.id != st.chapter.id;
+    if (st.phase == Phase.finale || lastOfChapter) {
+      final cb = onChapterEnd;
+      if (cb != null) {
+        _exited = true;
+        cb(st.chapter.id);
+        return;
+      }
+    }
+    load(next < campaign.length ? next : levelIdx);
   }
 
   void showHelp() => openCard(mechanicsOf(level), markSeen: false);
-  void restart() => load(levelIdx);
+
+  void restart() {
+    _cleanRun = false;
+    load(levelIdx);
+  }
+
+  /// 개발용: 해금과 무관하게 앞뒤 판으로.
   void prev() => load(levelIdx - 1);
   void next() => load(levelIdx + 1);
 
@@ -263,12 +260,12 @@ class GameController extends ChangeNotifier implements WorldFx {
 
   /// 탭 (드래그 없이 손을 뗐을 때)
   void tapAt(double x, double y) {
-    if (cardOpen || menuOpen || state != PlayState.play) return;
+    if (cardOpen || state != PlayState.play) return;
     final i = nodeAt(x, y);
     if (i < 0) return;
     final t = level.nodes[i].type;
     idleT = 0;
-    if (t == RuneType.deflect) {
+    if (t == RuneType.deflect || t == RuneType.warden) {
       vis[i].wob = 1;
     } else if (t == RuneType.seal && world.broken[i]) {
       // 이미 깨진 룬
@@ -288,7 +285,7 @@ class GameController extends ChangeNotifier implements WorldFx {
 
   /// 드래그 중 이전 점 → 현재 점 선분으로 선 끊기 시도
   void slash(double x0, double y0, double x1, double y1) {
-    if (menuOpen || cardOpen || state != PlayState.play) return;
+    if (cardOpen || state != PlayState.play) return;
     for (var k = 0; k < level.edges.length; k++) {
       if (world.cut[k]) continue;
       final ed = level.edges[k];
@@ -315,7 +312,68 @@ class GameController extends ChangeNotifier implements WorldFx {
     }
   }
 
+  // ── 보호막 껍데기 끌기 ──
+  /// 포인터가 수호 룬 위에서 내려왔으면 true (이 제스처는 선 끊기가 아니다).
+  bool beginShellDrag(double x, double y) {
+    if (cardOpen || state != PlayState.play) return false;
+    final i = nodeAt(x, y);
+    if (i < 0 || !level.nodes[i].isWarden) return false;
+    idleT = 0;
+    if (shells <= 0) {
+      hudShakeShell = 0.4;
+      vis[i].wob = 1;
+      Sfx.denied();
+    } else {
+      shellDrag = Offset(x, y);
+    }
+    return true;
+  }
+
+  void moveShellDrag(double x, double y) {
+    if (shellDrag != null) shellDrag = Offset(x, y);
+  }
+
+  void endShellDrag(double x, double y) {
+    if (shellDrag == null) return;
+    shellDrag = null;
+    if (cardOpen || state != PlayState.play) return;
+    final i = nodeAt(x, y);
+    if (i < 0 || level.nodes[i].isWarden) return;
+    if (!world.addShell(i)) {
+      vis[i].wob = 1;
+      Sfx.denied();
+      return;
+    }
+    shells--;
+    idleT = 0;
+    vis[i].flash = 0.8;
+    final n = level.nodes[i];
+    particles.emit(px(n.x), py(n.y), 10, GlowColor.silver, boardSize * 0.16, runeRadius * 0.26, 0.5);
+    Sfx.shell();
+  }
+
+  void cancelShellDrag() => shellDrag = null;
+
+  /// 지금 보여줄 길잡이 단계: 보호막 → 끊기 → 탭 순.
+  ({int? shell, int? cut, int? tap}) get hintStep {
+    final h = level.hint;
+    if (h == null) return (shell: null, cut: null, tap: null);
+    if (h.shell != null && shells > 0) return (shell: h.shell, cut: null, tap: null);
+    if (h.cut != null && cuts > 0 && !world.cut[h.cut!]) return (shell: null, cut: h.cut, tap: null);
+    if (h.tap != null && taps > 0 && !world.broken[h.tap!]) return (shell: null, cut: null, tap: h.tap);
+    return (shell: null, cut: null, tap: null);
+  }
+
   // ── 연출 훅 (World → 화면) ──
+  @override
+  void onShellAbsorb(int i) {
+    final n = level.nodes[i];
+    vis[i].flash = 1;
+    vis[i].wob = 1;
+    particles.emit(px(n.x), py(n.y), 12, GlowColor.silver, boardSize * 0.18, runeRadius * 0.28, 0.5);
+    Sfx.absorb();
+  }
+
   @override
   void onBreak(int i) {
     final n = level.nodes[i];
@@ -371,6 +429,8 @@ class GameController extends ChangeNotifier implements WorldFx {
     failFlash = 1;
     shakeT = 0.3;
     _lastFailed = true;
+    _cleanRun = false;
+    shellDrag = null;
     if (i >= 0) {
       vis[i].cursed = 1;
       final n = level.nodes[i];
@@ -400,10 +460,12 @@ class GameController extends ChangeNotifier implements WorldFx {
 
   void _update(double dt) {
     time += dt;
+    if (_exited) return;
     levelFade = math.max(0, levelFade - dt * 2.5);
     shakeT = math.max(0, shakeT - dt);
     hudShakeTap = math.max(0, hudShakeTap - dt);
     hudShakeCut = math.max(0, hudShakeCut - dt);
+    hudShakeShell = math.max(0, hudShakeShell - dt);
     failFlash = math.max(0, failFlash - dt * 2);
     for (final v in vis) {
       v.flash = math.max(0, v.flash - dt * 2.5);
@@ -416,7 +478,7 @@ class GameController extends ChangeNotifier implements WorldFx {
       ev.cutT = math.max(0, ev.cutT - dt * 1.6);
       ev.vpulse = math.max(0, ev.vpulse - dt * 1.2);
     }
-    if (cardOpen || menuOpen) {
+    if (cardOpen) {
       particles.update(dt);
       return;
     }
