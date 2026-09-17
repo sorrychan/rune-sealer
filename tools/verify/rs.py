@@ -1,0 +1,256 @@
+"""rune_seal core의 Python 포트 (검증·튜닝용). lib/core/*.dart 와 1:1."""
+import math
+M = 0xFFFFFFFF
+SEAL, CURSE, SHIELD, DEFLECT = 'seal', 'curse', 'shield', 'deflect'
+
+def hash_string(s):
+    h = 2166136261
+    for ch in s.encode('utf-16-le')[::1] if False else [ord(c) for c in s]:
+        h ^= ch
+        h = (h * 16777619) & M
+    return h
+
+class Rng:
+    def __init__(self, seed): self.a = seed & M
+    @staticmethod
+    def imul(a, b): return ((a & M) * (b & M)) & M
+    def next(self):
+        self.a = (self.a + 0x6D2B79F5) & M
+        t = self.a
+        t = self.imul(t ^ (t >> 15), 1 | t)
+        t = ((t + self.imul(t ^ (t >> 7), 61 | t)) ^ t) & M
+        return ((t ^ (t >> 14)) & M) / 4294967296
+    def next_int(self, n): return math.floor(self.next() * n)
+
+class Node:
+    __slots__ = ('x', 'y', 'type', 'hp', 'shield')
+    def __init__(s, x, y, type=SEAL, hp=1, shield=1): s.x, s.y, s.type, s.hp, s.shield = x, y, type, hp, shield
+    @property
+    def is_seal(s): return s.type == SEAL
+    @property
+    def curse_like(s): return s.type in (CURSE, SHIELD)
+
+class Edge:
+    __slots__ = ('a', 'b', 'directed')
+    def __init__(s, a, b, directed=False): s.a, s.b, s.directed = a, b, directed
+    def touches(s, i): return s.a == i or s.b == i
+    def other(s, i): return s.b if s.a == i else s.a
+
+class Level:
+    def __init__(s, nodes, edges, taps=0, cuts=0): s.nodes, s.edges, s.taps, s.cuts = nodes, edges, taps, cuts
+
+def seg_cross(ax, ay, bx, by, cx, cy, dx, dy):
+    d = (bx - ax) * (dy - cy) - (by - ay) * (dx - cx)
+    if abs(d) < 1e-9: return None
+    t = ((cx - ax) * (dy - cy) - (cy - ay) * (dx - cx)) / d
+    u = ((cx - ax) * (by - ay) - (cy - ay) * (bx - ax)) / d
+    return t if (0 < t < 1 and 0 < u < 1) else None
+
+def dist_to_seg(qx, qy, ax, ay, bx, by):
+    dx, dy = bx - ax, by - ay
+    l = dx * dx + dy * dy
+    t = 0.0 if l == 0 else ((qx - ax) * dx + (qy - ay) * dy) / l
+    t = min(1.0, max(0.0, t))
+    px, py = ax + dx * t, ay + dy * t
+    return math.sqrt((qx - px) ** 2 + (qy - py) ** 2)
+
+class World:
+    def __init__(s, level):
+        n = level.nodes
+        s.level = level
+        s.hp = [o.hp for o in n]
+        s.broken = [False] * len(n)
+        s.sh = [o.shield if o.type == SHIELD else 1 if o.type == DEFLECT else 0 for o in n]
+        s.cut = [False] * len(level.edges)
+        s.len = [math.sqrt((n[e.a].x - n[e.b].x) ** 2 + (n[e.a].y - n[e.b].y) ** 2) for e in level.edges]
+        s.inc = [[] for _ in n]
+        for k, e in enumerate(level.edges):
+            s.inc[e.a].append(k); s.inc[e.b].append(k)
+        s.queue = []; s.seq = 0; s.now = 0.0; s.failed = False
+
+    def emit_from(s, i, curse, except_edge):
+        for k in s.inc[i]:
+            if s.cut[k] or k == except_edge: continue
+            e = s.level.edges[k]
+            if e.directed and e.a != i: continue
+            to = e.other(i); tn = s.level.nodes[to]
+            if not curse and tn.is_seal and s.broken[to]: continue
+            if curse and not tn.is_seal: continue
+            s.queue.append((s.now + s.len[k], s.seq, to, k, curse)); s.seq += 1
+
+    def hit(s, i, curse, via):
+        t = s.level.nodes[i].type
+        if t == SEAL:
+            if curse:
+                if s.broken[i]: s.broken[i] = False; s.hp[i] = 1
+                else: s.hp[i] = min(4, s.hp[i] + 1)
+                return
+            if s.broken[i]: return
+            s.hp[i] -= 1
+            if s.hp[i] <= 0:
+                s.broken[i] = True; s.emit_from(i, False, -1)
+        elif t == CURSE:
+            if not curse: s.fail()
+        elif t == SHIELD:
+            if curse: return
+            if s.sh[i] > 0: s.sh[i] -= 1
+            else: s.fail()
+        else:
+            if curse or s.sh[i] <= 0: return
+            s.sh[i] -= 1; s.emit_from(i, True, via)
+
+    def fail(s): s.failed = True; s.queue.clear()
+
+    def tap(s, i):
+        n = s.level.nodes[i]
+        if n.curse_like: s.fail(); return True
+        if n.type == DEFLECT or s.broken[i]: return False
+        s.hit(i, False, -1); return True
+
+    def run(s):
+        guard = 0
+        while not s.failed:
+            guard += 1
+            if guard > 5000: s.fail(); break
+            if not s.queue: break
+            m = min(range(len(s.queue)), key=lambda j: (s.queue[j][0], s.queue[j][1]))
+            t, _, to, k, curse = s.queue.pop(m)
+            s.now = t
+            s.hit(to, curse, k)
+
+    @property
+    def solved(s):
+        if s.failed or s.queue: return False
+        return all(s.broken[i] for i, o in enumerate(s.level.nodes) if o.is_seal)
+
+class Budget(Exception): pass
+
+def solve(level, max_taps, max_cuts, budget=200000):
+    n = level.nodes
+    seals = [i for i, o in enumerate(n) if o.is_seal]
+    cands = []
+    for k, e in enumerate(level.edges):
+        na, nb = n[e.a], n[e.b]
+        if na.is_seal and nb.is_seal: continue
+        if e.directed and na.curse_like and nb.is_seal: continue
+        cands.append(k)
+    subsets = []
+    def rs(start, cur):
+        subsets.append(list(cur))
+        if len(cur) >= max_cuts: return
+        for i in range(start, len(cands)):
+            cur.append(cands[i]); rs(i + 1, cur); cur.pop()
+    rs(0, [])
+    subsets.sort(key=lambda x: (len(x), x))
+    used = [0]
+    def test(cs, taps):
+        used[0] += 1
+        w = World(level)
+        for k in cs: w.cut[k] = True
+        for t in taps:
+            w.now = 0.0
+            if not w.tap(t): return False
+            w.run()
+            if w.failed: return False
+        return w.solved
+    for k in range(1, max_taps + 1):
+        for cs in subsets:
+            cur = []; found = [None]
+            def rec(start):
+                if found[0] is not None or used[0] > budget: return
+                if len(cur) == k:
+                    if test(cs, cur): found[0] = list(cur)
+                    return
+                i = start
+                while i < len(seals) and found[0] is None:
+                    cur.append(seals[i]); rec(i); cur.pop(); i += 1
+            rec(0)
+            if found[0] is not None: return (k, len(cs), cs, found[0])
+            if used[0] > budget: return None
+    return None
+
+def build_graph(r, count):
+    nodes = []; guard = 0
+    while len(nodes) < count and guard < 600:
+        guard += 1
+        x = 0.12 + r.next() * 0.76; y = 0.12 + r.next() * 0.76
+        if all(math.sqrt((o.x - x) ** 2 + (o.y - y) ** 2) > 0.22 for o in nodes): nodes.append(Node(x, y))
+    if len(nodes) < count: return None
+    pairs = []
+    for i in range(count):
+        for j in range(i + 1, count):
+            pairs.append((i, j, math.sqrt((nodes[i].x - nodes[j].x) ** 2 + (nodes[i].y - nodes[j].y) ** 2)))
+    pairs.sort(key=lambda p: p[2])
+    edges = []; deg = [0] * count
+    for ia, ib, dd in pairs:
+        if dd > 0.48 or deg[ia] >= 3 or deg[ib] >= 3: continue
+        if deg[ia] > 0 and deg[ib] > 0 and r.next() < 0.3: continue
+        na, nb = nodes[ia], nodes[ib]
+        if any((not (e.touches(ia) or e.touches(ib))) and seg_cross(na.x, na.y, nb.x, nb.y, nodes[e.a].x, nodes[e.a].y, nodes[e.b].x, nodes[e.b].y) is not None for e in edges): continue
+        if any(k != ia and k != ib and dist_to_seg(nodes[k].x, nodes[k].y, na.x, na.y, nb.x, nb.y) < 0.08 for k in range(count)): continue
+        edges.append(Edge(ia, ib)); deg[ia] += 1; deg[ib] += 1
+    adj = [[] for _ in range(count)]
+    for e in edges: adj[e.a].append(e.b); adj[e.b].append(e.a)
+    seen = {0}; st = [0]
+    while st:
+        for j in adj[st.pop()]:
+            if j not in seen: seen.add(j); st.append(j)
+    if len(seen) != count: return None
+    return nodes, edges, deg
+
+def generate_from_spec(seed, sp):
+    r = Rng(hash_string(seed))
+    for attempt in range(160):
+        count = sp['minNodes'] + r.next_int(sp['maxNodes'] - sp['minNodes'] + 1)
+        g = build_graph(r, count)
+        if g is None: continue
+        nodes, edges, deg = g
+        ok = True
+        for slot in sp.get('specials', []):
+            typ = slot[r.next_int(len(slot))]
+            cand = [i for i in range(count) if nodes[i].is_seal and deg[i] >= (2 if typ == DEFLECT else 1)
+                    and not any(e.touches(i) and not nodes[e.other(i)].is_seal for e in edges)]
+            if not cand: ok = False; break
+            i = cand[r.next_int(len(cand))]
+            nodes[i].type = typ; nodes[i].shield = 1
+        if not ok: continue
+        if sum(o.is_seal for o in nodes) < sp.get('minSeals', 4): continue
+        d = sp.get('dir', 0)
+        if d > 0:
+            ne = []
+            for e in edges:
+                na, nb = nodes[e.a], nodes[e.b]
+                sa, sb = not na.is_seal, not nb.is_seal
+                toward = lambda toB, e=e: Edge(e.a, e.b, True) if toB else Edge(e.b, e.a, True)
+                if (sa or sb) and (na.type == DEFLECT or nb.type == DEFLECT):
+                    ne.append(toward(sb) if r.next() < 0.25 else e)
+                elif sa or sb:
+                    if r.next() < 0.3: ne.append(toward(sb) if r.next() < 0.7 else toward(sa))
+                    else: ne.append(e)
+                else:
+                    ne.append(toward(r.next() < 0.5) if r.next() < d else e)
+            edges = ne
+            if not any(e.directed for e in edges): continue
+        hp2, hp3 = sp.get('hp2', 0), sp.get('hp3', 0)
+        if hp2 > 0 or hp3 > 0:
+            for o in nodes:
+                if not o.is_seal: continue
+                v = r.next()
+                o.hp = 3 if v < hp3 else (2 if v < hp3 + hp2 else 1)
+        lv = Level(nodes, edges)
+        res = solve(lv, 4, 3, 6000)
+        if res is None: continue
+        moves = res[0] + res[1]
+        if moves < sp['minMoves'] or moves > sp['maxMoves'] or res[1] < sp.get('minCuts', 0): continue
+        lv.taps, lv.cuts = res[0], res[1]
+        if sum(o.hp - 1 for o in nodes if o.is_seal) < sp.get('minRings', 0): continue
+        sc = difficulty(lv)
+        if sc < sp.get('minScore', 0) or sc > sp.get('maxScore', 99): continue
+        lv.attempt = attempt
+        return lv
+    return None
+
+def difficulty(lv):
+    n = lv.nodes
+    return (lv.taps + lv.cuts + 0.5 * max(0, len(n) - 5) + sum(not o.is_seal for o in n)
+            + 0.5 * sum(o.hp - 1 for o in n if o.is_seal) + 0.25 * min(4, sum(e.directed for e in lv.edges)))
