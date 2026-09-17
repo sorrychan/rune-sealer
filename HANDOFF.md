@@ -1,6 +1,6 @@
 # rune_seal 인수인계 문서
 
-작성일: 2026-09-17 · 기준 커밋: `0e1b54c` (origin/main과 동일, 작업 트리 깨끗함)
+작성일: 2026-09-17 (구조 개편·보호막 반영판) · 마지막으로 확인한 커밋: `1b0b1f4`, 그 위에 미커밋 변경이 있을 수 있음
 저장소: https://github.com/sorrychan/rune-sealer.git (로컬 폴더명 `rune_seal`)
 
 > **새 PC에서 Claude에게 이어서 시킬 때:** 이 파일을 첨부하거나 저장소 폴더를 연결한 뒤
@@ -40,101 +40,71 @@
 
 ---
 
-## 2. 코드 구조 (커밋 `0e1b54c` 기준)
+## 2. 코드 구조 (2026-09-17 구조 개편 후, 미커밋 상태일 수 있음 → `git status` 확인)
 
 ```
 lib/
-  main.dart                  세로 고정, GlowAtlas 빌드 → GameController.init → GameScreen
-  core/                      Flutter 의존 없음. 화면·솔버·생성기가 공유
-    level.dart               RuneType, RuneNode, Edge, Hint, Phase, Level
-    world.dart               규칙 엔진. 이벤트 큐로 힘 전파. WorldFx 훅으로 연출 연결
-    solver.dart              최소 탭 → 그 안에서 최소 끊기. World를 그대로 돌려 검증
-    generator.dart           Mulberry32, generateLevel(데일리), generateFromSpec(캠페인), difficultyOf
+  main.dart                  ProgressStore.init → GlowAtlas → 첫 화면 결정(타이틀을 본 적 없으면 콜드 오픈 GameScreen, 있으면 TitleScreen)
+  app/
+    progress_store.dart      저장되는 모든 것: 판별 클리어/완벽 기록, 본 설명 카드, 설정(소리·진동), titleSeen, lastStage. 해금 판정도 여기
+    routes.dart              fadeRoute
+    theme.dart               메뉴 공통 색, 유물 강조색(relicAccent), MenuScaffold, TopBar
+  core/                      Flutter 의존 없음
+    level.dart               RuneType(seal, curse, shield, deflect, warden), Level.shells, Hint(tap/cut/shell), Phase(intro, learn, mix, finale, trial)
+    world.dart               규칙 엔진. shell[i] = 보호막 겹 수, addShell(i), WorldFx.onShellAbsorb
+    solver.dart              solveLevel(level, maxTaps, maxCuts, [budget, maxShells]). 최소 탭 → (끊기+보호막) 총합 최소 → 보호막 적은 쪽
+    generator.dart           generateLevel(데일리, 난수 순서 고정), generateFromSpec(캠페인), GenSpec(cutCap/shellCap/minShells 포함), difficultyOf
   levels/
-    hand_levels.dart         손으로 만든 튜토리얼 21판 + 설명 카드 문구(mechanicInfo)
-    campaign.dart            5챕터 71판 구성(ChapterDef, StageRef, campaign, chapterRange)
+    hand_levels.dart         튜토리얼 25판(기존 21 + 보호막 4) + 설명 카드 문구
+    campaign.dart            유물 6개 × (도입 + 익히기 8 + 섞기 8 + 마무리 1 + 시련 3) = 145판. Profile/ChapterDef/chapterSpecs/StageRef(key)
   game/
-    game_controller.dart     플레이 상태·입력·진행 저장·메뉴 상태 (현재 너무 많은 역할 → 3번의 개편 대상)
-    game_painter.dart        보드·HUD 렌더링. 색 상수 gold/cyan/red/violet/ink
-    game_screen.dart         포인터 입력(14px 넘으면 드래그), 컨트롤 바, 설명 카드
-    menu_overlay.dart        타이틀·챕터 선택 오버레이, chapterAccent 색
-    particle_pool.dart, rune_icons.dart, sfx.dart
+    game_controller.dart     판 하나의 플레이(세션). 저장은 store에 위임. start(i, coldOpen:), onColdOpenEnd/onChapterEnd 콜백
+    game_painter.dart        보드·HUD. 규칙 색 gold/cyan/red/violet/silver
+    game_screen.dart         입력(수호 룬 위에서 시작한 드래그 = 껍데기 끌기, 그 밖 14px 넘으면 선 끊기), 컨트롤 바, 설명 카드
+    particle_pool.dart (GlowColor.silver 추가), rune_icons.dart ('shell' 아이콘), sfx.dart (soundOn/hapticsOn)
+  screens/
+    title_screen.dart        타이틀(문양은 앱 아이콘 B안 구도) → 유물 선택 / 오늘의 봉인(전 유물 마무리 후 개방) / 설정
+    relic_select_screen.dart 한 화면에 유물 하나, 좌우 넘김(PageView). 유물 실루엣은 임시 도형(_RelicPainter)
+    stage_select_screen.dart 구간별 격자. 잠김/열림/완료/완벽 표시
+    settings_screen.dart     소리·진동·진행 기록 지우기
 test/
-  solver_test.dart           튜토리얼 최소 해, 규칙 동작, 데일리 생성기 결정론
-  campaign_test.dart         71판 생성·풀이 가능, 미학습 규칙 금지, 난이도 곡선, 결정론
+  solver_test.dart           튜토리얼 최소 해(보호막 포함), 규칙 동작, 데일리 결정론
+  campaign_test.dart         145판 생성·풀이, 구간 구성, 미학습 규칙 금지, 난이도 곡선, 결정론
 ```
 
-### 이번 세션에서 한 일
+### 확정·구현된 것
 
-**(1) 터치 판정 1.2배** — 진단 결과 판정 반경은 `runeRadius * 1.5`(runeRadius = max(20, boardSize×0.06), 390dp 폭에서 약 32dp)였고 "가장 가까운 룬 하나만" 규칙은 이미 있었다. 선 끊기는 선분 교차 판정이라 허용 오차 개념이 없다.
-→ `GameController.hitScale = 1.8`, `hitRadius = max(24, runeRadius × 1.8)`. 보이는 룬 크기는 그대로. `--dart-define=SHOW_HIT=true`로 판정 원 표시.
-
-**(2) 챕터 구조** — `Level.chapter`(개념 id)를 `lesson`으로 이름 변경, `chapterId`/`stageIndex`/`phase` 추가. `Phase { intro, learn, mix, finale }`.
-캠페인: 챕터당 도입(기존 튜토리얼 그대로) + 익히기 5 + 섞기 4 + 마무리 1. 1챕터 16판, 2·3·5챕터 14판, 4챕터 13판, 합계 71판.
-
-| 챕터 | 도입 lesson | 익히기 | 섞기 |
-|---|---|---|---|
-| 1 | tap, ring | 고리만(낮은 확률) | 고리 3겹까지 |
-| 2 | curse | 저주 1~2, 끊기 1 이상 | + 고리 |
-| 3 | dir | 저주 1 + 흐르는 선 | + 고리, 저주 2 |
-| 4 | absorb | 방패 1~2 | + 고리, 저주, 흐르는 선 |
-| 5 | deflect | 굴절 1 | + 고리, 저주/방패, 흐르는 선 |
-
-**(3) 생성기** — `generateFromSpec(seed, GenSpec)` 추가. `GenSpec`은 룬 수 범위, 특수 룬 슬롯(슬롯마다 후보 중 하나를 반드시 배치), 고리 확률(hp2/hp3), 흐르는 선 확률(dir), 탭+끊기 범위, 최소 끊기, 최소 고리, 난이도 창(minScore~maxScore)을 가진다.
-- 캠페인 시드: `c{챕터}-{learn|mix|fin}-{i}/{v}`, v는 0~39 중 처음 성공하는 값.
-- `difficultyOf` = 탭+끊기 + 0.5×max(0, 룬−5) + 특수 룬 수 + 0.5×추가 고리 + 0.25×min(4, 흐르는 선 수).
-- 난이도 창: 익히기 (2.5~3.25)(3~3.75)(3.5~4.25)(4~4.75)(4.5~5.5), 섞기 (5~5.75)(5.5~6.5)(6~7)(6.5~7.5), 마무리 (7.5~9). 1챕터는 −0.5(마무리 −1).
-- 데일리용 `generateLevel(seed, depth)`은 난수 소비 순서를 유지했다. `_buildGraph`로 공통 부분만 추출. **이 함수 안의 난수 호출 순서를 바꾸면 데일리 결과가 바뀐다.**
-- 솔버의 끊기 부분집합 정렬을 길이→사전순으로 고정(Dart `List.sort`가 불안정 정렬이라 결과 고정 목적).
-
-**(4) 진행·저장** — SharedPreferences 키: `stage`(현재 판 인덱스), `maxStage`(도달한 가장 먼 판), `seen`(본 설명 카드), `titleSeen`. 예전 키 `level`은 버림.
-
-**(5) 첫 실행 흐름(콜드 오픈)** — 첫 실행은 메뉴 없이 첫 판 → 설명 카드 없이 길잡이가 바로 떠 터치 유도 → 2번째 판 시작 때 설명 카드 → '룬과 연쇄' 3판 뒤 타이틀 → 챕터 선택 → 봉인 고리 튜토리얼. 두 번째 실행부터 타이틀에서 시작. 챕터 마무리 판을 깨면 챕터 선택으로 복귀. 컨트롤 바에 챕터 선택 버튼 추가.
-
-**(6) HUD** — 위쪽 진행 점은 현재 챕터 판만, 구간 경계에서 간격.
+- **터치 판정 1.2배:** `hitScale = 1.8`, `hitRadius = max(24, runeRadius×1.8)`. `--dart-define=SHOW_HIT=true`로 판정 원 표시. 진단 당시 판정 반경은 `runeRadius×1.5`(390dp 폭에서 약 32dp)였고 "가장 가까운 룬 하나만" 규칙은 이미 있었다.
+- **유물(챕터) 이름과 색:** I 아우렌의 태양판(금·모래 `E2B866`) · II 모르카의 가면(적갈 `B5544A`) · III 네리스의 성배(청록 `4FB8B0`) · IV 브론트의 방패(녹청 `8FA37A`) · V 아스텔의 천구(남색 `7C8BE0`) · VI 세라의 고치(은백 `CFD6E4`).
+- **챕터 구성:** 도입(튜토리얼) → 익히기 8 → 섞기 8 → 마무리 1 → 시련 3(선택). 판 수는 `campaign.dart`의 `learnCount/mixCount/trialCount` 상수. 구간별 조건은 챕터마다 `Profile` 5개(learn, learnLate=익히기 마지막 2판, mix, mixLate=섞기 뒤 절반, finale=마무리·시련).
+- **난이도 창:** 익히기 중심 2.75→5.0, 섞기 5.25→7.0(±0.5), 마무리 8.25(±0.75), 시련 7.5→8.0(±0.75). I은 −0.5(마무리·시련 −1), VI은 +0.5(learnLate 이후 +1).
+- **`difficultyOf`** = 탭+끊기+보호막 + 0.5×max(0, 룬−5) + 특수 룬 수(수호 룬 제외) + 0.5×추가 고리 + 0.25×min(4, 흐르는 선).
+- **시드:** `c{유물}-{learn|mix|fin|trial}-{i}/{v}`. 이 문자열(슬래시 앞)이 진행 저장 키이기도 하다. 도입 판 키는 `c{유물}-intro-{n}`. `_variantHint`는 첫 로딩을 빠르게 하려는 시작 번호 표이고 틀려도 결과는 같다.
+- **해금:** 유물은 앞 유물의 마무리 판을 깨면 열림. 판은 바로 앞 판을 깨면 열림. 시련 3판은 마무리 판을 깨면 함께 열림.
+- **"완벽":** 실패·다시 하기 없이 첫 시도에 깬 판. 탭·끊기 수에 여유를 주는 방식은 퍼즐이 쉬워져서 쓰지 않았다(제안 당시엔 +1 여유안을 언급했으나 구현은 이쪽). 지금은 표시만 하고 해금 조건에는 안 쓴다.
+- **보호막 규칙:** 은백 수호 룬(육각)은 힘을 받지 않고 누를 수도 없다. 거기서 껍데기를 끌어 아무 룬에나 씌운다(수호 룬 자신, 이미 깨진 봉인 룬 제외, 룬당 최대 3겹). 껍데기 한 겹은 보라색이 아닌 힘(직접 탭 포함)을 한 번 흡수한다. 보라색(굴절) 힘은 껍데기를 무시한다. 판마다 껍데기 수(`Level.shells`)가 정해져 있고 HUD 셋째 줄에 은백 호로 표시.
+- **첫 실행(콜드 오픈):** 메뉴 없이 첫 판 → 길잡이가 바로 떠 터치 유도(카드 없음) → 2번째 판에서 설명 카드 → '룬과 연쇄' 3판 뒤 타이틀. 두 번째 실행부터 타이틀에서 시작. 유물의 마무리 판이나 마지막 판을 깨면 스테이지 선택으로 돌아감.
+- **컨트롤 바:** 나가기 · 다시 하기 · 규칙 보기. 이전/다음 판 버튼은 디버그 빌드에서만 보인다(해금 무시).
+- **저장 키(SharedPreferences):** `cleared`, `perfect`, `seen`, `titleSeen`, `soundOn`, `hapticsOn`, `lastStage`. 예전 `stage`/`maxStage`는 읽지 않고 지운다(이전 진행은 초기화됨).
+- 데일리용 `generateLevel(seed, depth)`은 난수 소비 순서를 유지했다. **`_buildGraph`와 이 함수 안의 난수 호출 순서를 바꾸면 데일리 결과가 바뀐다.** 솔버의 조합 정렬은 결과 고정을 위해 명시적 순서를 쓴다.
 
 ### 검증 상태
-- Python 포트로 확인함: 튜토리얼 6판 최소 해 일치, 71판 전부 생성됨, 난이도 곡선이 창 안에서 톱니형.
-- 사용자가 iOS 시뮬레이터에서 실행해 봄: 동작함, 색 가시성 문제는 `SHOW_HIT` 옵션 탓이었고 빼니 정상.
-- **Claude가 결과를 받지 못한 것:** `flutter analyze` / `flutter test` 출력(특히 `campaign_test.dart`). Python과 Dart의 생성 결과가 완전히 같은지는 이 테스트가 통과해야 확정된다.
-- **실기기에서 아직 안 본 것:** 터치 1.8배 체감. 탭/드래그 구분 기준 14px가 Flutter 기본(18)보다 작아서, 살짝 밀린 탭이 드래그로 처리돼 무시될 가능성이 있다(추정, 미확인). 1.8배로도 탭이 씹히면 이 값을 올린다.
+- Python 포트로 확인함: 튜토리얼 최소 해 일치(보호막 4판 포함), 생성 120판 전부 생성(FAIL 0), 난이도 곡선(구간 내 최대 상승 2.0, 마무리가 최고점, 새 유물 첫 판이 앞 유물 섞기 끝보다 쉬움).
+- **구조 개편·보호막·화면 4종은 Dart로 한 번도 실행·컴파일해 보지 못했다.** 괄호 짝 검사만 했다. 사용자가 `flutter analyze && flutter test && flutter run` 결과를 주면 그에 맞춰 고친다.
+- 이전 커밋(`0e1b54c`)은 사용자가 iOS 시뮬레이터에서 실행 확인함. 색 가시성 문제는 `SHOW_HIT` 옵션 탓이었다.
+- 실기기에서 아직 안 본 것: 터치 1.8배 체감, 탭/드래그 구분 14px(Flutter 기본 18보다 작음. 살짝 밀린 탭이 드래그로 처리될 가능성, 추정·미확인), 껍데기 끌기 조작감.
 
 ---
 
-## 3. 사용자의 최근 피드백과 Claude의 제안 (아직 결정·구현 전)
+## 3. 아직 정해지지 않은 것 / 임시인 것
 
-사용자 피드백(2026-09-17):
-1. 지금 구조는 메인 타이틀 이동·설정 화면까지 붙이기엔 확장성이 떨어진다.
-2. 챕터 이름(태양 성소, 망자의 묘실 등)이 유물-룬 개념과 안 어울린다. 가상의 이름이어도 되니 테마 색에 맞게.
-3. 챕터 나열 방식은 스테이지가 훨씬 늘어날 것을 고려해야 하고, 다음 언락 조건이 되려면 스테이지가 더 필요하다.
-4. 새 아이디어: 보호막 껍데기를 씌울 수 있는 타입이 등장해, 그것을 끌어서 원하는 곳에 방어막 겹을 씌운다.
-
-Claude의 제안(사용자 답변 대기 중):
-
-**구조** — 화면은 Navigator 라우트로 분리(타이틀, 유물 선택, 스테이지 선택, 게임, 설정). 상태는 `ProgressStore`(판별 클리어 기록, 해금, 본 카드, 설정)와 `GameSession`(판 하나의 플레이)으로 나눈다. 콜드 오픈은 앱 시작 시 첫 라우트를 고르는 분기가 된다. 진행 기록은 "가장 먼 번호 하나"에서 판별 기록으로 바꾼다.
-
-**이름** — 챕터 = 유물 하나, 판마다 그 유물의 봉인을 한 겹씩 푼다.
-
-| 챕터 | 규칙 | 이름 | 색 | 현재 코드의 강조색 |
-|---|---|---|---|---|
-| I | 연쇄+고리 | 아우렌의 태양판 | 금·모래 | `0xFFE2B866` |
-| II | 저주+끊기 | 모르카의 가면 | 적갈·흑요석 | `0xFFB5544A` |
-| III | 흐르는 선 | 네리스의 성배 | 청록·심해 | `0xFF4FB8B0` |
-| IV | 방패 저주 | 브론트의 방패 | 청동·녹청 | `0xFF8FA37A` |
-| V | 굴절 | 아스텔의 천구 | 남색·성운 | `0xFF7C8BE0` |
-| VI(신규) | 보호막 | 세라의 고치 | 은백·진주 | 미정 |
-
-**나열·해금** — 유물 선택은 한 화면에 유물 하나, 좌우로 넘김. 유물 안에서 스테이지 선택(구간별 길 또는 격자). 챕터당 약 24판(도입 3~6, 익히기 8, 섞기 8, 시련 3(선택), 마무리 1). 해금은 "마무리 판 클리어" 또는 "봉인 N개". 후자를 쓰려면 성과 등급이 필요하고, 가장 단순한 방법은 탭·끊기에 +1 여유를 주고 최소 해로 풀면 "완벽"으로 기록하는 것.
-
-**보호막 규칙** — "겹 하나는 힘을 한 번 흡수한다"로 통일. 봉인 룬에 씌우면 고리 +1(힘이 옆으로 안 퍼지니 선을 끊지 않고 길을 막는 수단), 저주 룬에 씌우면 방패 저주가 됨, 굴절 룬에 씌우면 첫 힘을 흡수해 굴절이 늦춰짐. 탭·끊기에 이은 세 번째 자원. 조작은 "수호 룬 위에서 시작한 드래그 = 껍데기 옮기기, 빈 곳에서 시작한 드래그 = 끊기". 규칙 색은 은백. 솔버는 껍데기 1~2개까지 현재 방식으로 탐색 가능. VI 챕터로 넣고, 구조 개편 뒤에 구현.
-
-**사용자가 정해 줘야 할 것**
-- 위 이름 표를 그대로 쓸지.
-- 유물 선택 화면 방식(좌우 넘김 vs 다른 방식), 스테이지 선택 형태.
-- 해금 조건(마무리 클리어 vs 봉인 N개 + "완벽" 등급 도입 여부).
-- 보호막 껍데기를 아무 룬에나 놓을 수 있게 할지, 수호 룬과 이어진 룬으로 제한할지.
-- 데일리를 언제 열지(지금은 캠페인 71판 뒤). "배운 규칙만 쓰는 연습 데일리"를 둘지.
-- 임시 문구: "RUNE SEAL / 봉인 해제", "화면을 눌러 시작", "유물을 고르세요".
+- 유물 실루엣은 임시 도형이다. 챕터 테마 작업에서 유물별 그림으로 교체.
+- 임시 문구: "RUNE SEAL / 봉인 해제", "유물 보러 가기", "오늘의 봉인", 구간 이름(도입·익히기·섞기·마무리·시련).
+- 데일리는 모든 유물의 마무리 판을 깬 뒤 타이틀에서 열린다. "배운 규칙만 쓰는 연습 데일리"는 미정.
+- "완벽" 기록을 해금 조건(예: 완벽 N개로 시련 개방)에 쓸지 미정.
+- 껍데기를 아무 룬에나 놓을 수 있게 했다. 수호 룬과 이어진 룬으로 제한하는 변형은 보류.
+- 소리 설정 스위치는 있으나 사운드 엔진이 아직 없다(`Sfx.tone`이 비어 있음).
+- 언어 설정은 넣지 않았다(문구가 한국어 하나뿐).
 
 ---
 
@@ -143,25 +113,21 @@ Claude의 제안(사용자 답변 대기 중):
 Claude 환경에서 Dart를 못 돌리기 때문에 만든 Python 포트다. `lib/core`의 World·솔버·`_buildGraph`·`generateFromSpec`·`difficultyOf`와 1:1로 맞춰져 있다.
 
 - `rs.py` — 엔진·솔버·생성기 포트.
-- `camp.py` — 캠페인 스펙 표(= `campaign.dart`와 같은 값). `python3 camp.py`를 돌리면 71판의 시드 변형, 룬 수, 탭·끊기, 특수 룬, 난이도 점수가 나온다.
-- **`campaign.dart`의 스펙을 바꾸면 `camp.py`도 같이 바꾼다.** 새 규칙(보호막)을 넣을 때는 `rs.py`의 World에도 같은 규칙을 넣고 먼저 Python으로 튜닝한 뒤 Dart에 옮긴다.
+- `camp.py` — 캠페인 스펙(= `campaign.dart`와 같은 값·같은 계산). `python3 camp.py`(전체, 수 분) 또는 `python3 camp.py 6`(유물 하나)를 돌리면 생성 판의 시드 변형, 룬 수, 탭·끊기, 특수 룬, 난이도 점수가 나온다.
+- **`campaign.dart`의 스펙을 바꾸면 `camp.py`도 같이 바꾼다.** 새 규칙을 넣을 때는 `rs.py`의 World에도 같은 규칙을 넣고 먼저 Python으로 튜닝한 뒤 Dart에 옮긴다.
 - 데일리용 `generateLevel(seed, depth)`은 포팅하지 않았다.
 
 ---
 
-## 5. 다음 할 일 (원래 계획과 현재 위치)
+## 5. 다음 할 일
 
-원래 계획: ① 터치 판정 → ② 챕터 데이터 구조 → ③ 생성기·난이도 테스트 → ④ 챕터 테마 5종 → ⑤ 앱 아이콘.
-①②③⑤와 타이틀·챕터 선택(오버레이 방식)까지 커밋됨. ④는 미착수.
+원래 계획: ① 터치 판정 → ② 챕터 데이터 구조 → ③ 생성기·난이도 테스트 → ④ 챕터 테마 → ⑤ 앱 아이콘.
+①②③⑤ + 구조 개편(라우트·ProgressStore) + 유물 이름 + 145판 + 보호막(VI)까지 코드 반영. ④는 미착수.
 
-권장 순서:
-1. 사용자에게 `flutter analyze && flutter test` 결과를 받아 실패가 있으면 먼저 고친다.
-2. 3번의 "정해 줘야 할 것"에 답을 받는다.
-3. 구조 개편: 라우트 분리 + `ProgressStore`/`GameSession` 분리 + 판별 진행 기록. 기존 `menu_overlay.dart`는 화면으로 옮긴다.
-4. 챕터 이름을 유물 이름으로 교체, 유물 선택·스테이지 선택 화면, 챕터당 판 수 확대(`campaign.dart` + `camp.py` + 테스트의 난이도 창).
-5. 챕터 테마(④): 1챕터부터. 배경 재질, 룬 안쪽 문양, 레이라인 톤, 파티클 강조색, 유물 실루엣.
-6. 보호막(VI 챕터): 엔진 → Python 포트 → 솔버 → 튜토리얼 3~5판 → 생성 스펙 → 조작·연출.
-7. 설정 화면(소리·진동·언어), 데일리 진입 시점.
+1. 사용자에게 `flutter analyze && flutter test` 결과를 받아 컴파일 오류·실패를 먼저 고친다. (Python과 Dart의 생성 결과가 같은지는 `campaign_test.dart` 통과로 확정된다.)
+2. 시뮬레이터/실기기 확인: 콜드 오픈 → 타이틀 → 유물 선택 → 스테이지 선택 → 게임 → 복귀 흐름, VI 유물의 껍데기 끌기.
+3. 챕터 테마(④): I부터. 배경 재질, 룬 안쪽 문양, 레이라인 톤, 파티클 강조색, 유물 실루엣(`_RelicPainter` 교체).
+4. 사운드 엔진 연결(`Sfx.tone`), 데일리 진입 조건 재검토.
 
 ---
 
@@ -172,9 +138,6 @@ git clone https://github.com/sorrychan/rune-sealer.git rune_seal
 cd rune_seal && flutter pub get && flutter test
 ```
 
-- 이 문서와 `tools/verify/`는 아직 커밋되지 않았다. 포맷 전에 아래를 실행해 저장소에 올린다.
-  ```bash
-  cd ~/rune_seal && git add HANDOFF.md tools/verify && git commit -m "docs: add handoff notes and python verification port" && git push
-  ```
+- 포맷 전에 `git status`로 미커밋 변경이 없는지 확인하고 푸시한다.
 - Claude 앱의 프로젝트 "M G D"에도 같은 내용이 `claude/rune_seal-handoff.md`로 저장돼 있다. 계정에 묶여 있어 PC를 포맷해도 남는다.
 - 기기의 앱 진행 저장(SharedPreferences)은 옮길 필요 없다.
