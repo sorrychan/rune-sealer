@@ -5,6 +5,12 @@ library;
 import 'level.dart';
 import 'world.dart';
 
+/// 해가 없을 때 그 이유를 구분하기 위한 출력값.
+class SolveStats {
+  /// true면 예산을 다 써서 멈춘 것이다 (해가 없다는 뜻이 아니다).
+  bool exhausted = false;
+}
+
 class Solution {
   final int taps;
   final int cuts;
@@ -21,17 +27,24 @@ class Solution {
   String toString() => 'taps=$taps cuts=$cuts cutSet=$cutSet shells=$shellSet order=$tapOrder';
 }
 
-/// [maxTaps]·[maxCuts] 안에서 해를 찾는다. [budget]은 시뮬레이션 횟수 상한(없으면 null 반환).
-Solution? solveLevel(Level level, int maxTaps, int maxCuts, [int budget = 200000, int maxShells = 0]) {
+/// [maxTaps]·[maxCuts]·[maxShells] 안에서 해를 찾는다. [budget]은 시뮬레이션 횟수 상한(넘으면 null).
+Solution? solveLevel(Level level, int maxTaps, int maxCuts, [int budget = 200000, int maxShells = 0]) =>
+    solveFrom(World(level), maxTaps, maxCuts, budget, maxShells);
+
+/// [base] 상태(이미 깨진 룬, 남은 고리, 끊긴 선, 씌운 보호막)에서 이어서 푸는 해를 찾는다.
+/// [base]에는 이동 중인 힘이 없어야 한다. 새 판이면 [solveLevel]과 결과·탐색 순서가 같다.
+Solution? solveFrom(World base, int maxTaps, int maxCuts, [int budget = 200000, int maxShells = 0, SolveStats? stats]) {
+  final level = base.level;
   final n = level.nodes;
   final seals = <int>[];
   for (var i = 0; i < n.length; i++) {
     if (n[i].isSeal) seals.add(i);
   }
 
-  // 끊을 후보: 특수 룬이 걸린 선. 저주에서 나가는 한 방향 선은 무해하므로 제외.
+  // 끊을 후보: 특수 룬이 걸린 선. 저주에서 나가는 한 방향 선은 무해하므로 제외. 이미 끊긴 선도 제외.
   final cands = <int>[];
   for (var k = 0; k < level.edges.length; k++) {
+    if (base.cut[k]) continue;
     final ed = level.edges[k];
     final na = n[ed.a], nb = n[ed.b];
     if ((na.isSeal || na.isWarden) && (nb.isSeal || nb.isWarden)) continue;
@@ -102,7 +115,7 @@ Solution? solveLevel(Level level, int maxTaps, int maxCuts, [int budget = 200000
   var used = 0;
   bool test((List<int>, List<int>) prep, List<int> taps) {
     used++;
-    final w = World(level);
+    final w = base.copyQuiet();
     for (final k in prep.$1) {
       w.cut[k] = true;
     }
@@ -137,7 +150,10 @@ Solution? solveLevel(Level level, int maxTaps, int maxCuts, [int budget = 200000
 
       rec(0);
       if (found != null) return Solution(k, prep.$1.length, prep.$1, found!, prep.$2);
-      if (used > budget) return null;
+      if (used > budget) {
+        stats?.exhausted = true;
+        return null;
+      }
     }
   }
   return null;

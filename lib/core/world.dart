@@ -86,6 +86,22 @@ class World {
     }
   }
 
+  /// 지금 상태를 그대로 복사한 조용한(연출 없는) 세계. 이동 중인 힘은 복사하지 않으므로
+  /// 힘이 모두 멎은 뒤([queue]가 빈 상태)에만 의미가 있다. 힌트·솔버가 "여기서부터" 풀어 볼 때 쓴다.
+  World copyQuiet() {
+    final w = World(level);
+    for (var i = 0; i < hp.length; i++) {
+      w.hp[i] = hp[i];
+      w.broken[i] = broken[i];
+      w.sh[i] = sh[i];
+      w.shell[i] = shell[i];
+    }
+    for (var k = 0; k < cut.length; k++) {
+      w.cut[k] = cut[k];
+    }
+    return w;
+  }
+
   static double _dist(RuneNode a, RuneNode b) {
     final dx = a.x - b.x, dy = a.y - b.y;
     return math.sqrt(dx * dx + dy * dy);

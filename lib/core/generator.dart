@@ -190,6 +190,7 @@ Level? generateLevel(String seed, int depth) {
       taps: res.taps,
       cuts: res.cuts,
       hint: res.cuts > 0 ? Hint(cut: res.cutSet[0]) : Hint(tap: res.tapOrder[0]),
+      plan: Plan(cuts: res.cutSet, shells: res.shellSet, taps: res.tapOrder),
     );
   }
   return null;

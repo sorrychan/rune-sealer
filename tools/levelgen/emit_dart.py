@@ -1,6 +1,31 @@
 """out/relic*.json → campaign_data.dart (stdout 아님, 인자로 받은 경로에 쓴다).
    python3 emit_dart.py ../../lib/levels/campaign_data.dart"""
 import json, glob, re, sys
+from patterns import _ops
+
+def orbits(r):
+    """문양의 대칭군으로 룬·선의 궤도 번호를 다시 구한다 (힌트 2단계: 정답이 속한 대칭 자리들)."""
+    m = re.match(r'([a-z]+)(\d+)', r['group']); ops = _ops(m.group(1), int(m.group(2)))
+    pts = [(n[0], n[1]) for n in r['nodes']]
+    def find(x, y):
+        for i, (qx, qy) in enumerate(pts):
+            if abs(x - qx) < 4e-3 and abs(y - qy) < 4e-3: return i
+        raise ValueError('orbit image not found')
+    perms = [[find(*f(*p)) for p in pts] for f in ops]
+    norb = [-1] * len(pts); k = 0
+    for i in range(len(pts)):
+        if norb[i] < 0:
+            for p in perms: norb[p[i]] = k
+            k += 1
+    key = {(min(e[0], e[1]), max(e[0], e[1])): j for j, e in enumerate(r['edges'])}
+    eorb = [-1] * len(r['edges']); k = 0
+    for j, e in enumerate(r['edges']):
+        if eorb[j] < 0:
+            for p in perms:
+                t = key.get((min(p[e[0]], p[e[1]]), max(p[e[0]], p[e[1]])))
+                if t is not None: eorb[t] = k
+            k += 1
+    return norb, eorb
 TYPE = {'curse': 'RuneType.curse', 'shield': 'RuneType.shield', 'deflect': 'RuneType.deflect', 'warden': 'RuneType.warden'}
 PHASE = {'learn': 'Phase.learn', 'mix': 'Phase.mix', 'deep': 'Phase.deep'}
 def node(n):
@@ -26,8 +51,13 @@ class BakedStage {
   /// 문양의 대칭군 (예: dihedral5 = 5각 거울 대칭, cyclic4 = 4회전).
   final String pattern;
 
-  /// 검증된 최소 해: 끊을 선, 보호막을 씌울 룬, 누를 룬 순서.
-  final List<int> cutSet, shellSet, tapOrder;
+  /// 대칭 궤도 번호 (룬별·선별). 같은 번호끼리는 문양의 대칭으로 서로 겹치는 자리다.
+  final List<int> nodeOrbit, edgeOrbit;
+
+  /// 검증된 최소 해 (level.plan): 끊을 선, 보호막을 씌울 룬, 누를 룬 순서.
+  List<int> get cutSet => level.plan!.cuts;
+  List<int> get shellSet => level.plan!.shells;
+  List<int> get tapOrder => level.plan!.taps;
 
   const BakedStage({
     required this.phase,
@@ -35,9 +65,8 @@ class BakedStage {
     required this.score,
     required this.density,
     required this.pattern,
-    this.cutSet = const [],
-    this.shellSet = const [],
-    required this.tapOrder,
+    required this.nodeOrbit,
+    required this.edgeOrbit,
   });
 }
 
@@ -59,11 +88,13 @@ for f in files:
         out.append(f"        nodes: [{', '.join(node(n) for n in r['nodes'])}],")
         out.append(f"        edges: [{', '.join(edge(e) for e in r['edges'])}],")
         out.append(f"        taps: {r['taps']}, cuts: {r['cuts']}, shells: {r['shells']}, hint: Hint({', '.join(hint)}),")
+        plan = ''
+        if r['cutSet']: plan += f"cuts: {r['cutSet']}, "
+        if r['shellSet']: plan += f"shells: {r['shellSet']}, "
+        out.append(f"        plan: Plan({plan}taps: {r['tapOrder']}),")
         out.append('      ),')
-        extra = ''
-        if r['cutSet']: extra += f"cutSet: {r['cutSet']}, "
-        if r['shellSet']: extra += f"shellSet: {r['shellSet']}, "
-        out.append(f"      {extra}tapOrder: {r['tapOrder']},")
+        norb, eorb = orbits(r)
+        out.append(f"      nodeOrbit: {norb}, edgeOrbit: {eorb},")
         out.append('    ),')
     out.append('  ],')
 out.append('};')

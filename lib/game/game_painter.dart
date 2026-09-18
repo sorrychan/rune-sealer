@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 
 import '../core/level.dart';
 import '../levels/campaign.dart';
+import '../core/hint.dart';
 import 'game_controller.dart';
 import 'particle_pool.dart';
 
@@ -402,31 +403,50 @@ class GamePainter extends CustomPainter {
 
   // ── 힌트 ──
   void _hint(Canvas c) {
-    final h = g.hintStep;
-    if (g.state != PlayState.play || g.idleT < GameController.hintDelay || g.shellDrag != null) return;
-    final ph = ((g.idleT - GameController.hintDelay) % 2) / 2;
+    final v = g.hintView;
+    if (v == null) return;
+    final t = g.isTutorial ? g.idleT - GameController.hintDelay : g.idleT;
+    final ph = (t % 2) / 2;
     final R = g.runeRadius;
+    final m = v.move;
     final stroke = Paint()
       ..style = PaintingStyle.stroke
       ..strokeCap = StrokeCap.round;
-    if (h.shell != null) {
+    if (v.level <= 1) return; // 1단계는 HUD에서 행동의 종류만 짚어 준다 (_hud)
+    if (v.level == 2) {
+      // 2단계: 정답이 속한 대칭 자리들을 함께, 은은하게
+      final a = 0.22 + 0.22 * math.sin(ph * 2 * math.pi);
+      final col = m.kind == MoveKind.shell ? silver : (m.kind == MoveKind.cut ? const Color(0xFFBEE6F5) : ink);
+      for (final i in g.hintGroup(m)) {
+        if (m.kind == MoveKind.cut) {
+          final ed = g.level.edges[i];
+          final p0 = _p(g.level.nodes[ed.a]), p1 = _p(g.level.nodes[ed.b]);
+          c.drawLine(Offset.lerp(p0, p1, 0.3)!, Offset.lerp(p0, p1, 0.7)!, stroke..color = _a(col, a + 0.1)..strokeWidth = 6);
+        } else {
+          c.drawCircle(_p(g.level.nodes[i]), R * 1.25, stroke..color = _a(col, a)..strokeWidth = 2);
+        }
+      }
+      return;
+    }
+    // 3단계(그리고 도입 판의 길잡이): 정확한 한 수
+    if (m.kind == MoveKind.shell) {
       // 수호 룬에서 대상 룬으로 흘러가는 은백 점 + 대상 룬의 고리
       final wi = g.level.nodes.indexWhere((o) => o.isWarden);
-      final to = _p(g.level.nodes[h.shell!]);
+      final to = _p(g.level.nodes[m.index]);
       if (wi >= 0) {
         final from = _p(g.level.nodes[wi]);
         c.drawCircle(Offset.lerp(from, to, ph)!, R * 0.22, Paint()..color = _a(silver, 0.85 * (1 - ph * 0.5)));
       }
       c.drawCircle(to, R * 1.2, stroke..color = _a(silver, 0.25 + 0.35 * ph)..strokeWidth = 1.6);
-    } else if (h.tap != null) {
-      c.drawCircle(_p(g.level.nodes[h.tap!]), R * (0.9 + ph), stroke..color = _a(ink, (1 - ph) * 0.5)..strokeWidth = 1.5);
-    } else if (h.cut != null) {
-      final ed = g.level.edges[h.cut!];
+    } else if (m.kind == MoveKind.tap) {
+      c.drawCircle(_p(g.level.nodes[m.index]), R * (0.9 + ph), stroke..color = _a(ink, (1 - ph) * 0.5)..strokeWidth = 1.5);
+    } else {
+      final ed = g.level.edges[m.index];
       final a = _p(g.level.nodes[ed.a]), b = _p(g.level.nodes[ed.b]);
-      final m = (a + b) / 2;
+      final mid = (a + b) / 2;
       final an = math.atan2(b.dy - a.dy, b.dx - a.dx) + math.pi / 2;
       final L = R * 1.4, p = math.min(1.0, ph * 1.6);
-      final s0 = Offset(m.dx - math.cos(an) * L, m.dy - math.sin(an) * L);
+      final s0 = Offset(mid.dx - math.cos(an) * L, mid.dy - math.sin(an) * L);
       c.drawLine(s0, Offset(s0.dx + math.cos(an) * L * 2 * p, s0.dy + math.sin(an) * L * 2 * p),
           stroke..color = _a(const Color(0xFFBEE6F5), (1 - ph) * 0.6)..strokeWidth = 2);
     }
@@ -498,6 +518,24 @@ class GamePainter extends CustomPainter {
       }
     }
     if (g.maxShells > 0) _hudShells(c, size, ty + (g.maxCuts > 0 ? 40 : 20));
+
+    // 힌트 1단계: 다음에 할 행동의 종류(탭·끊기·보호막)만 HUD에서 짚어 준다
+    final hv = g.hintView;
+    if (hv != null && hv.level == 1) {
+      final kind = hv.move.kind;
+      final row = kind == MoveKind.tap ? 0 : (kind == MoveKind.cut ? 1 : (g.maxCuts > 0 ? 2 : 1));
+      final n = kind == MoveKind.tap ? g.maxTaps : (kind == MoveKind.cut ? g.maxCuts : g.maxShells);
+      final col = kind == MoveKind.tap ? gold : (kind == MoveKind.cut ? cyan : silver);
+      final pulse = 0.5 + 0.5 * math.sin(g.idleT * 4);
+      final w = math.max(1, n) * 20.0 + 14;
+      c.drawRRect(
+        RRect.fromRectAndRadius(Rect.fromCenter(center: Offset(size.width / 2, ty + row * 20.0), width: w, height: 22), const Radius.circular(11)),
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.6
+          ..color = _a(col, 0.35 + 0.5 * pulse),
+      );
+    }
   }
 
   @override

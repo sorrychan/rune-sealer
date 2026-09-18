@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 
+import '../core/hint.dart';
 import '../levels/hand_levels.dart';
 import 'game_controller.dart';
 import 'game_painter.dart';
@@ -141,6 +142,12 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
             bottom: MediaQuery.paddingOf(context).bottom + 18,
             child: _ControlBar(g: g),
           ),
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: MediaQuery.paddingOf(context).bottom + 76,
+            child: _HintNotice(g: g),
+          ),
           _MechanicCard(g: g),
         ],
       ),
@@ -193,12 +200,105 @@ class _ControlBar extends StatelessWidget {
           _RoundButton(icon: Icons.refresh_rounded, label: '다시 하기', onTap: g.restart),
           const SizedBox(width: 22),
           _RoundButton(icon: Icons.question_mark_rounded, label: '규칙 보기', onTap: g.showHelp),
+          if (!g.isTutorial) ...[
+            const SizedBox(width: 22),
+            _HintButton(g: g),
+          ],
           if (kDebugMode) ...[
             const SizedBox(width: 22),
             _RoundButton(icon: Icons.chevron_right_rounded, label: '다음 단계 (개발용)', onTap: g.next),
           ],
         ],
       ),
+    );
+  }
+}
+
+/// 힌트 버튼. 누를 때마다 한 단계씩 구체적이 되고, 아래 점 세 개가 지금 단계를 보여준다.
+class _HintButton extends StatelessWidget {
+  final GameController g;
+  const _HintButton({required this.g});
+
+  @override
+  Widget build(BuildContext context) {
+    final on = g.canHint;
+    return Semantics(
+      button: true,
+      enabled: on,
+      label: '힌트 ${g.hintLevel}단계',
+      child: Material(
+        color: Colors.transparent,
+        shape: CircleBorder(side: BorderSide(color: (g.hintLevel > 0 ? gold : ink).withAlpha(g.hintLevel > 0 ? 170 : 46))),
+        child: InkWell(
+          customBorder: const CircleBorder(),
+          onTap: on ? g.requestHint : null,
+          child: SizedBox(
+            width: 42,
+            height: 42,
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                if (g.hintBusy)
+                  SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 1.6, color: ink.withAlpha(160)))
+                else
+                  Icon(Icons.lightbulb_outline_rounded, size: 19, color: (g.hintLevel > 0 ? gold : ink).withAlpha(on ? 200 : 70)),
+                Positioned(
+                  bottom: 5,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      for (var i = 1; i <= GameController.maxHintLevel; i++)
+                        Container(
+                          width: 3,
+                          height: 3,
+                          margin: const EdgeInsets.symmetric(horizontal: 1.5),
+                          decoration: BoxDecoration(shape: BoxShape.circle, color: i <= g.hintLevel ? gold : ink.withAlpha(50)),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 힌트 결과 안내: 더 풀 수 없는 상태이거나, 계산을 끝내지 못했을 때.
+class _HintNotice extends StatelessWidget {
+  final GameController g;
+  const _HintNotice({required this.g});
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: g,
+      builder: (context, _) {
+        final n = g.hintNotice;
+        final text = n == HintStatus.deadEnd
+            ? '이 상태로는 더 풀 수 없습니다. 다시 해 보세요.'
+            : (n == HintStatus.unknown ? '여기서부터의 풀이를 찾지 못했습니다. 다시 하면 힌트를 볼 수 있습니다.' : '');
+        return IgnorePointer(
+          child: AnimatedOpacity(
+            opacity: n == null ? 0 : 1,
+            duration: const Duration(milliseconds: 250),
+            child: Center(
+              child: Container(
+                margin: const EdgeInsets.symmetric(horizontal: 32),
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF1D1829),
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(color: ink.withAlpha(50)),
+                ),
+                child: Text(text, textAlign: TextAlign.center, style: TextStyle(fontSize: 13, height: 1.5, color: ink.withAlpha(220))),
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 }

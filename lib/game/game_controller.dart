@@ -10,6 +10,7 @@ import 'dart:ui' show Offset;
 import 'package:flutter/foundation.dart';
 
 import '../app/progress_store.dart';
+import '../core/hint.dart';
 import '../core/generator.dart';
 import '../core/level.dart';
 import '../core/world.dart';
@@ -96,6 +97,23 @@ class GameController extends ChangeNotifier implements WorldFx {
   /// 이번 판을 실패·다시 하기 없이 풀고 있는가 ("완벽" 기록 조건).
   bool _cleanRun = true;
 
+  // ── 힌트 ──
+  // 도입(튜토리얼) 판은 잠시 가만히 있으면 길잡이가 저절로 뜬다. 그 밖의 판은 힌트 버튼을 눌러야 하고,
+  // 누를 때마다 한 단계씩 구체적이 된다: 1 행동의 종류 → 2 정답이 속한 대칭 자리들 → 3 정확한 한 수.
+  static const int maxHintLevel = 3;
+  int hintLevel = 0;
+  Move? hintMove;
+  bool hintBusy = false;
+
+  /// 힌트 결과 안내 (더 풀 수 없음 / 계산 못 함). null이면 안내 없음.
+  HintStatus? hintNotice;
+  double _hintNoticeT = 0;
+  int _hintToken = 0;
+  final List<int> _doneTaps = [], _doneShells = [];
+
+  /// 힘이 아직 이동 중이면 힌트를 계산할 수 없다 (결과가 정해지지 않았다).
+  bool get canHint => !isTutorial && state == PlayState.play && !cardOpen && !hintBusy && world.queue.isEmpty;
+
   /// 첫 실행의 콜드 오픈 중인가.
   bool coldOpen = false;
 
@@ -161,6 +179,10 @@ class GameController extends ChangeNotifier implements WorldFx {
     cuts = maxCuts = level.cuts;
     shells = maxShells = level.shells;
     shellDrag = null;
+    _clearHint();
+    _doneTaps.clear();
+    _doneShells.clear();
+    hintNotice = null;
     state = PlayState.play;
     stateT = 0;
     // 튜토리얼에서 실패한 직후에는 길잡이를 바로 보여준다 (차감 없음)
@@ -280,7 +302,8 @@ class GameController extends ChangeNotifier implements WorldFx {
         chainStep = 0;
       }
       world.now = clock;
-      world.tap(i);
+      if (world.tap(i) && t == RuneType.seal) _doneTaps.add(i);
+      _clearHint();
     }
   }
 
@@ -303,6 +326,7 @@ class GameController extends ChangeNotifier implements WorldFx {
       }
       world.cutEdge(k);
       cuts--;
+      _clearHint();
       idleT = 0;
       final ev = edgeVis[k];
       ev.cutT = 1;
@@ -346,6 +370,8 @@ class GameController extends ChangeNotifier implements WorldFx {
       return;
     }
     shells--;
+    _doneShells.add(i);
+    _clearHint();
     idleT = 0;
     vis[i].flash = 0.8;
     final n = level.nodes[i];
@@ -355,14 +381,97 @@ class GameController extends ChangeNotifier implements WorldFx {
 
   void cancelShellDrag() => shellDrag = null;
 
-  /// 지금 보여줄 길잡이 단계: 보호막 → 끊기 → 탭 순.
-  ({int? shell, int? cut, int? tap}) get hintStep {
-    final h = level.hint;
-    if (h == null) return (shell: null, cut: null, tap: null);
-    if (h.shell != null && shells > 0) return (shell: h.shell, cut: null, tap: null);
-    if (h.cut != null && cuts > 0 && !world.cut[h.cut!]) return (shell: null, cut: h.cut, tap: null);
-    if (h.tap != null && taps > 0 && !world.broken[h.tap!]) return (shell: null, cut: null, tap: h.tap);
-    return (shell: null, cut: null, tap: null);
+  void _clearHint() {
+    hintLevel = 0;
+    hintMove = null;
+    _hintToken++; // 계산 중이던 힌트는 버린다
+    hintBusy = false;
+  }
+
+  /// 힌트 버튼. 처음 누르면 다음 한 수를 구하고(1단계 표시), 다시 누를 때마다 더 구체적으로 보여준다.
+  Future<void> requestHint() async {
+    if (!canHint) return;
+    if (hintMove != null) {
+      if (hintLevel < maxHintLevel) hintLevel++;
+      idleT = 0;
+      Sfx.ui();
+      notifyListeners();
+      return;
+    }
+    final q = HintQuery(world: world, taps: taps, cuts: cuts, shells: shells, doneTaps: List.of(_doneTaps), doneShells: List.of(_doneShells));
+    final token = ++_hintToken;
+    // 저장된 풀이를 그대로 따라갈 수 있으면 즉시 끝난다. 아니면 다시 풀어야 하므로 격리에서 돌린다.
+    var r = followPlan(q);
+    HintResult result;
+    if (r != null) {
+      result = HintResult(HintStatus.move, r, true);
+    } else {
+      hintBusy = true;
+      notifyListeners();
+      try {
+        result = await compute(findHint, q);
+      } catch (_) {
+        result = const HintResult(HintStatus.unknown);
+      }
+      if (token != _hintToken) return; // 그 사이 판이 바뀌었거나 수를 뒀다
+      hintBusy = false;
+    }
+    _cleanRun = false; // 힌트를 본 판은 "완벽"이 아니다
+    final st = stage;
+    if (st != null) store.addHintUse(st.key);
+    if (result.status == HintStatus.move) {
+      hintMove = result.move;
+      hintLevel = 1;
+      Sfx.ui();
+    } else {
+      hintNotice = result.status;
+      _hintNoticeT = 4;
+      Sfx.denied();
+    }
+    idleT = 0;
+    notifyListeners();
+  }
+
+  /// 화면에 그릴 길잡이. 도입 판은 가만히 있으면 저절로(정확한 한 수), 그 밖은 요청한 힌트의 단계대로.
+  ({int level, Move move})? get hintView {
+    if (state != PlayState.play || shellDrag != null) return null;
+    if (isTutorial) {
+      if (idleT < hintDelay) return null;
+      final h = level.hint;
+      if (h == null) return null;
+      if (h.shell != null && shells > 0) return (level: maxHintLevel, move: Move(MoveKind.shell, h.shell!));
+      if (h.cut != null && cuts > 0 && !world.cut[h.cut!]) return (level: maxHintLevel, move: Move(MoveKind.cut, h.cut!));
+      if (h.tap != null && taps > 0 && !world.broken[h.tap!]) return (level: maxHintLevel, move: Move(MoveKind.tap, h.tap!));
+      return null;
+    }
+    final m = hintMove;
+    return m == null || hintLevel == 0 ? null : (level: hintLevel, move: m);
+  }
+
+  /// 2단계 힌트가 가리키는 자리들: 정답과 대칭으로 겹치는 룬(또는 선) 가운데 지금 둘 수 있는 것.
+  /// 대칭 정보가 없는 판(도입·데일리)은 정답과 그 이웃으로 대신한다.
+  List<int> hintGroup(Move m) {
+    final baked = stage?.baked;
+    if (m.kind == MoveKind.cut) {
+      final orb = baked?.edgeOrbit;
+      final out = <int>[];
+      for (var k = 0; k < level.edges.length; k++) {
+        if (world.cut[k]) continue;
+        final same = orb != null ? orb[k] == orb[m.index] : (level.edges[k].touches(level.edges[m.index].a) || level.edges[k].touches(level.edges[m.index].b));
+        if (same) out.add(k);
+      }
+      return out;
+    }
+    final orb = baked?.nodeOrbit;
+    final out = <int>[];
+    for (var i = 0; i < level.nodes.length; i++) {
+      final n = level.nodes[i];
+      if (n.isWarden) continue;
+      if (m.kind == MoveKind.tap && (!n.isSeal || world.broken[i])) continue;
+      final same = orb != null ? orb[i] == orb[m.index] : (i == m.index || level.edges.any((ed) => ed.touches(i) && ed.touches(m.index)));
+      if (same) out.add(i);
+    }
+    return out;
   }
 
   // ── 연출 훅 (World → 화면) ──
@@ -467,6 +576,10 @@ class GameController extends ChangeNotifier implements WorldFx {
     hudShakeTap = math.max(0, hudShakeTap - dt);
     hudShakeCut = math.max(0, hudShakeCut - dt);
     hudShakeShell = math.max(0, hudShakeShell - dt);
+    if (_hintNoticeT > 0) {
+      _hintNoticeT -= dt;
+      if (_hintNoticeT <= 0) hintNotice = null;
+    }
     failFlash = math.max(0, failFlash - dt * 2);
     for (final v in vis) {
       v.flash = math.max(0, v.flash - dt * 2.5);

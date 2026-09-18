@@ -15,6 +15,9 @@ class ProgressStore extends ChangeNotifier {
   final Set<String> _cleared = {};
   final Set<String> _perfect = {};
   final List<String> seenCards = [];
+
+  /// 판별 힌트 사용 횟수 (나중에 토큰·광고 제한을 붙일 자리. 지금은 기록만 한다).
+  final Map<String, int> hintUses = {};
   bool titleSeen = false;
   bool soundOn = true;
   bool hapticsOn = true;
@@ -27,6 +30,10 @@ class ProgressStore extends ChangeNotifier {
     _cleared.addAll(p.getStringList('cleared') ?? const []);
     _perfect.addAll(p.getStringList('perfect') ?? const []);
     seenCards.addAll(p.getStringList('seen') ?? const []);
+    for (final e in p.getStringList('hints') ?? const <String>[]) {
+      final i = e.lastIndexOf(':');
+      if (i > 0) hintUses[e.substring(0, i)] = int.tryParse(e.substring(i + 1)) ?? 0;
+    }
     titleSeen = p.getBool('titleSeen') ?? false;
     soundOn = p.getBool('soundOn') ?? true;
     hapticsOn = p.getBool('hapticsOn') ?? true;
@@ -117,6 +124,14 @@ class ProgressStore extends ChangeNotifier {
     _prefs?.setInt('lastStage', index);
   }
 
+  // ── 힌트 ──
+  void addHintUse(String key) {
+    hintUses[key] = (hintUses[key] ?? 0) + 1;
+    _prefs?.setStringList('hints', [for (final e in hintUses.entries) '${e.key}:${e.value}']);
+  }
+
+  int get totalHintUses => hintUses.values.fold(0, (a, b) => a + b);
+
   // ── 설명 카드 ──
   bool hasSeen(String id) => seenCards.contains(id);
 
@@ -152,12 +167,14 @@ class ProgressStore extends ChangeNotifier {
     _cleared.clear();
     _perfect.clear();
     seenCards.clear();
+    hintUses.clear();
     lastStage = 0;
     final p = _prefs;
     if (p != null) {
       await p.remove('cleared');
       await p.remove('perfect');
       await p.remove('seen');
+      await p.remove('hints');
       await p.remove('lastStage');
     }
     notifyListeners();

@@ -58,6 +58,13 @@ class Edge {
   int other(int i) => a == i ? b : a;
 }
 
+/// 검증된 풀이 하나: 끊을 선, 보호막을 씌울 룬(같은 룬이 여러 번이면 여러 겹), 누를 룬 순서.
+/// 유일한 정답은 아니다. 최소 해 가운데 하나다.
+class Plan {
+  final List<int> cuts, shells, taps;
+  const Plan({this.cuts = const [], this.shells = const [], required this.taps});
+}
+
 class Hint {
   final int? tap; // 눌러야 할 룬 인덱스
   final int? cut; // 끊어야 할 선 인덱스
@@ -95,6 +102,9 @@ class Level {
   final int shells;
   final Hint? hint;
 
+  /// 미리 계산해 둔 풀이 (구운 판·데일리). 없으면 힌트를 요청할 때 솔버로 구한다.
+  final Plan? plan;
+
   /// 튜토리얼이 가르치는 개념 id ('tap', 'ring', 'curse', 'dir', 'absorb', 'deflect').
   /// null이면 생성 레벨.
   final String? lesson;
@@ -114,6 +124,7 @@ class Level {
     required this.cuts,
     this.shells = 0,
     this.hint,
+    this.plan,
     this.lesson,
     this.chapterId = 0,
     this.stageIndex = 0,
@@ -130,6 +141,7 @@ class Level {
         cuts: cuts,
         shells: shells,
         hint: hint,
+        plan: plan,
         lesson: lesson,
         chapterId: chapterId,
         stageIndex: stageIndex,
