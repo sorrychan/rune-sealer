@@ -22,6 +22,9 @@ const ink = Color(0xFFEFE4CF);
 /// 수호 룬·보호막의 규칙 색.
 const silver = Color(0xFFCFD6E4);
 
+/// 정화 룬·정화의 규칙 색 (침식 뒷면).
+const mint = Color(0xFFA9F1D5);
+
 Color _a(Color c, double alpha) => c.withAlpha((alpha.clamp(0.0, 1.0) * 255).round());
 
 class GamePainter extends CustomPainter {
@@ -189,8 +192,38 @@ class GamePainter extends CustomPainter {
           ..strokeWidth = 3;
         c.drawLine(a, b, stroke);
       }
+      if (ev.purT > 0) {
+        // 정화된 순간의 잔광 (붉은 선을 끊으려 했을 때도 짧게 깜빡인다)
+        stroke
+          ..color = _a(g.world.cursed[k] ? red : mint, ev.purT * 0.6)
+          ..strokeWidth = 4;
+        c.drawLine(a, b, stroke);
+      }
+      if (g.world.cursed[k]) {
+        // 붉은 선(침식): 붉은 후광 위에 어두운 심, 안쪽으로 가시가 돋는다
+        stroke
+          ..color = _a(red, 0.22 + 0.06 * math.sin(g.time * 3 + k))
+          ..strokeWidth = 7;
+        c.drawLine(a, b, stroke);
+        stroke
+          ..color = _a(const Color(0xFF3A0A12), 0.9)
+          ..strokeWidth = 2.5;
+        c.drawLine(a, b, stroke);
+        final lenR = (b - a).distance;
+        final uR = (b - a) / lenR;
+        final nR = Offset(-uR.dy, uR.dx);
+        stroke
+          ..color = _a(red, 0.8)
+          ..strokeWidth = 1.4;
+        for (var dd = R * 1.1; dd < lenR - R; dd += 9) {
+          final m = a + uR * dd;
+          final side = ((dd / 9).floor().isEven ? 1 : -1) * 4.0;
+          c.drawLine(m, m + nR * side, stroke);
+        }
+        continue;
+      }
       final spent = g.world.broken[ed.a] && g.world.broken[ed.b];
-      final toCurse = nb.isCurseLike || (!ed.directed && na.isCurseLike);
+      final toCurse = g.world.isCurseLikeAt(ed.b) || (!ed.directed && g.world.isCurseLikeAt(ed.a));
       final touchD = na.type == RuneType.deflect || nb.type == RuneType.deflect;
       var col = toCurse ? const Color(0xFFE0445A) : (touchD ? violet : cyan);
       if (spent) col = gold;
@@ -305,7 +338,32 @@ class GamePainter extends CustomPainter {
       if (v.wob > 0) pos = pos.translate(math.sin(g.time * 50) * v.wob * 3, 0);
       c.save();
       c.translate(pos.dx, pos.dy);
-      switch (n.type) {
+      switch (g.world.typeOf(i)) {
+        case RuneType.purifier:
+          final gone = g.world.spent[i];
+          final walking = g.world.walkTarget[i] >= 0;
+          if (!gone && !walking) {
+            g.atlas.drawGlow(c, GlowColor.mint, Offset.zero, R * 1.5, 0.16 + 0.05 * math.sin(g.time * 2.4));
+            // 걸을 길: 다음 룬 쪽으로 옅은 점 셋
+            var prev = pos;
+            stroke..color = _a(mint, 0.45)..strokeWidth = 1.2;
+            for (final q in n.path) {
+              final next = _p(g.level.nodes[q]);
+              for (var f = 0.25; f < 0.9; f += 0.25) {
+                final m = Offset.lerp(prev, next, f)! - pos;
+                c.drawCircle(m, 1.6, Paint()..color = _a(mint, 0.4));
+              }
+              prev = next;
+            }
+          }
+          final tri = Path()
+            ..moveTo(0, -R * .8)
+            ..lineTo(R * .7, R * .45)
+            ..lineTo(-R * .7, R * .45)
+            ..close();
+          c.drawPath(tri, fill..color = const Color(0xFF10201C));
+          c.drawPath(tri, stroke..color = _a(mint, gone ? 0.25 : (walking ? 0.5 : 1))..strokeWidth = 1.8);
+          if (!gone && !walking) c.drawCircle(Offset(0, R * 0.05), R * 0.2, Paint()..color = _a(mint, 0.9));
         case RuneType.curse:
         case RuneType.shield:
           g.atlas.drawGlow(c, GlowColor.red, Offset.zero, R * 1.5, 0.14 + 0.05 * math.sin(g.time * 2.5) + v.cursed * 0.4 + v.flash * 0.2);
@@ -388,6 +446,15 @@ class GamePainter extends CustomPainter {
       }
       c.restore();
     }
+    // 걷는 중인 정화 룬: 민트빛 구슬. 한 번 더 누르면 다음 룬에서 터진다
+    for (var p = 0; p < g.level.nodes.length; p++) {
+      if (!g.level.nodes[p].isPurifier) continue;
+      final wp = g.walkerPos(p);
+      if (wp == null) continue;
+      g.atlas.drawGlow(c, GlowColor.mint, wp, R * 1.6, 0.5);
+      c.drawCircle(wp, R * 0.42, Paint()..color = _a(mint, 0.95));
+      c.drawCircle(wp, R * (0.7 + 0.15 * math.sin(g.time * 8)), stroke..color = _a(mint, 0.6)..strokeWidth = 1.5);
+    }
   }
 
   void _dashedCircle(Canvas c, double r, double on, double off, Paint p) {
@@ -416,7 +483,7 @@ class GamePainter extends CustomPainter {
     if (v.level == 2) {
       // 2단계: 정답이 속한 대칭 자리들을 함께, 은은하게
       final a = 0.22 + 0.22 * math.sin(ph * 2 * math.pi);
-      final col = m.kind == MoveKind.shell ? silver : (m.kind == MoveKind.cut ? const Color(0xFFBEE6F5) : ink);
+      final col = m.kind == MoveKind.shell ? silver : (m.kind == MoveKind.cut ? const Color(0xFFBEE6F5) : (m.kind == MoveKind.launch ? mint : ink));
       for (final i in g.hintGroup(m)) {
         if (m.kind == MoveKind.cut) {
           final ed = g.level.edges[i];
@@ -429,7 +496,17 @@ class GamePainter extends CustomPainter {
       return;
     }
     // 3단계(그리고 도입 판의 길잡이): 정확한 한 수
-    if (m.kind == MoveKind.shell) {
+    if (m.kind == MoveKind.launch) {
+      // 정화 룬의 고리 + 터뜨릴 룬까지 길을 따라 흐르는 민트 점
+      final path = g.level.nodes[m.index].path;
+      final stops = <Offset>[_p(g.level.nodes[m.index]), for (var j = 0; j <= m.arg && j < path.length; j++) _p(g.level.nodes[path[j]])];
+      final total = ph * (stops.length - 1);
+      final seg = math.min(stops.length - 2, total.floor());
+      final dot = Offset.lerp(stops[seg], stops[seg + 1], total - seg)!;
+      c.drawCircle(stops.first, R * 1.15, stroke..color = _a(mint, 0.35 + 0.3 * (1 - ph))..strokeWidth = 1.6);
+      c.drawCircle(dot, R * 0.24, Paint()..color = _a(mint, 0.9));
+      c.drawCircle(stops.last, R * 1.2, stroke..color = _a(mint, 0.25 + 0.4 * ph)..strokeWidth = 1.6);
+    } else if (m.kind == MoveKind.shell) {
       // 수호 룬에서 대상 룬으로 흘러가는 은백 점 + 대상 룬의 고리
       final wi = g.level.nodes.indexWhere((o) => o.isWarden);
       final to = _p(g.level.nodes[m.index]);
@@ -523,6 +600,7 @@ class GamePainter extends CustomPainter {
     final hv = g.hintView;
     if (hv != null && hv.level == 1) {
       final kind = hv.move.kind;
+      if (kind == MoveKind.launch) return; // 정화 룬은 HUD 줄이 없다 (2단계부터 룬을 짚는다)
       final row = kind == MoveKind.tap ? 0 : (kind == MoveKind.cut ? 1 : (g.maxCuts > 0 ? 2 : 1));
       final n = kind == MoveKind.tap ? g.maxTaps : (kind == MoveKind.cut ? g.maxCuts : g.maxShells);
       final col = kind == MoveKind.tap ? gold : (kind == MoveKind.cut ? cyan : silver);
@@ -544,8 +622,8 @@ class GamePainter extends CustomPainter {
   static final Map<String, List<int>> _trackCache = {};
 
   /// [st]가 속한 줄기의 캠페인 위치 목록 (프레임마다 다시 만들지 않게 캐시).
-  static List<int> _trackOf(StageRef st) => _trackCache.putIfAbsent('${st.chapter.id}/${st.phase.isMain}', () {
-        final (main, deep) = chapterTracks(st.chapter.id);
+  static List<int> _trackOf(StageRef st) => _trackCache.putIfAbsent('${st.chapter.id}/${st.face.name}/${st.phase.isMain}', () {
+        final (main, deep) = chapterTracks(st.chapter.id, st.face);
         return st.phase.isMain ? main : deep;
       });
 

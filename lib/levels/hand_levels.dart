@@ -125,6 +125,34 @@ const handLevels = <Level>[
     edges: [Edge(0, 1), Edge(0, 2), Edge(1, 3), Edge(2, 3), Edge(0, 4), Edge(2, 5), Edge(3, 5)],
     taps: 1, cuts: 1, shells: 1, hint: Hint(shell: 5, cut: 4, tap: 0),
   ),
+  // ── 8. 침식과 정화 룬 (뒷면 첫 유물에서만) ──
+  Level(
+    lesson: 'purify',
+    nodes: [RuneNode(.2, .5), RuneNode(.5, .5), RuneNode(.8, .5), RuneNode(.5, .2, type: RuneType.purifier, path: [1])],
+    edges: [Edge(0, 1), Edge(1, 2, cursed: true), Edge(3, 1)],
+    taps: 1, cuts: 0, hint: Hint(launch: 3, tap: 0), plan: Plan(taps: [0], launches: [3, 0]),
+  ),
+  Level(
+    lesson: 'purify',
+    nodes: [RuneNode(.1, .5), RuneNode(.3, .5), RuneNode(.5, .5), RuneNode(.7, .5), RuneNode(.9, .5), RuneNode(.5, .2, type: RuneType.purifier, path: [2, 3, 4])],
+    edges: [Edge(0, 1), Edge(1, 2), Edge(2, 3, cursed: true), Edge(3, 4, cursed: true), Edge(5, 2)],
+    taps: 1, cuts: 0, hint: Hint(launch: 5, tap: 0), plan: Plan(taps: [0], launches: [5, 1]),
+  ),
+  Level(
+    lesson: 'purify',
+    nodes: [RuneNode(.2, .5), RuneNode(.5, .5), RuneNode(.8, .5, type: RuneType.curse), RuneNode(.5, .2, type: RuneType.purifier, path: [1])],
+    edges: [Edge(0, 1), Edge(1, 2), Edge(3, 1)],
+    taps: 1, cuts: 0, hint: Hint(launch: 3, tap: 0), plan: Plan(taps: [0], launches: [3, 0]),
+  ),
+  Level(
+    lesson: 'purify',
+    nodes: [
+      RuneNode(.5, .2), RuneNode(.2, .45, hp: 2), RuneNode(.8, .45), RuneNode(.5, .7),
+      RuneNode(.5, .45, type: RuneType.curse), RuneNode(.15, .8, type: RuneType.purifier, path: [1, 3, 2]),
+    ],
+    edges: [Edge(0, 1), Edge(0, 2), Edge(1, 3, cursed: true), Edge(2, 3), Edge(0, 4), Edge(5, 1)],
+    taps: 1, cuts: 1, hint: Hint(launch: 5, cut: 4, tap: 0), plan: Plan(cuts: [4], taps: [0], launches: [5, 0]),
+  ),
 ];
 
 class MechanicInfo {
@@ -143,6 +171,7 @@ const mechanicInfo = <String, MechanicInfo>{
   'absorb': MechanicInfo('방패 저주', '점선 방패를 두른 저주 룬은 첫 번째 힘을 흡수합니다. 두 번째 힘이 닿으면 실패하니, 한 줄은 남겨 둬도 됩니다.'),
   'deflect': MechanicInfo('굴절 룬', '보라색 룬은 받은 힘을 다른 선으로 튕겨 보냅니다. 튕겨 나간 보라색 힘이 닿은 금색 룬에는 봉인 고리가 하나 더 생깁니다. 한 번 눌러서 직접 확인해 보세요.'),
   'shell': MechanicInfo('수호 룬과 보호막', '은백색 수호 룬에서 껍데기를 끌어다 원하는 룬에 씌울 수 있습니다. 껍데기 한 겹은 닿는 힘을 한 번 막아 줍니다. 저주 룬에 씌우면 한 번은 안전하고, 봉인 룬에 씌우면 힘이 거기서 멈춥니다. 은백 점은 남은 껍데기 수입니다.'),
+  'purify': MechanicInfo('침식과 정화', '붉게 침식된 선은 힘이 닿으면 실패하고 끊을 수도 없습니다. 담청색 정화 룬을 누르면 정해진 길을 따라 걷고, 걷는 동안 한 번 더 누르면 다음 룬에서 터집니다. 안 누르면 길 끝에서 터집니다. 터진 자리에 닿은 붉은 선과 저주 룬은 정화되어 보통 봉인 룬이 됩니다.'),
   'reseal': MechanicInfo('다시 봉인', '굴절 룬은 딱 한 번만 힘을 튕기고 빛을 잃습니다. 보라색 힘이 이미 깨진 룬에 닿으면 그 룬은 다시 봉인되니, 힘이 도착하는 순서를 지켜보세요.'),
 };
 
@@ -157,6 +186,7 @@ List<String> mechanicsOf(Level level) {
   if (level.edges.any((ed) => ed.directed)) m.add('dir');
   if (level.nodes.any((o) => o.type == RuneType.shield)) m.add('absorb');
   if (level.shells > 0) m.add('shell');
+  if (level.nodes.any((o) => o.isPurifier) || level.edges.any((ed) => ed.cursed)) m.add('purify');
   if (level.nodes.any((o) => o.type == RuneType.deflect)) {
     m.add('deflect');
     if (!level.deflectBasic) m.add('reseal');

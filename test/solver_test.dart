@@ -83,6 +83,59 @@ void main() {
     expect(w.solved, false);
   });
 
+  test('정화 룬: 붉은 선은 힘이 닿으면 실패하고, 터뜨리면 지워진다', () {
+    final L = handLevels.firstWhere((l) => l.lesson == 'purify');
+    final bare = World(L);
+    bare.tap(0);
+    bare.step(double.infinity);
+    expect(bare.failed, true, reason: '붉은 선을 지나는 힘은 실패');
+
+    final log = <String>[];
+    final w = World(L, _Log(log));
+    expect(w.cutEdge(1), false, reason: '붉은 선은 끊을 수 없다');
+    expect(w.launch(3), true);
+    w.step(double.infinity);
+    expect(log, ['purify3@1']);
+    expect(w.cursed[1], false);
+    w.now = 0;
+    w.tap(0);
+    w.step(double.infinity);
+    expect(w.solved, true);
+  });
+
+  test('정화 룬: 걷는 중에 한 번 더 누르면 다음 룬에서 터진다', () {
+    final L = handLevels.where((l) => l.lesson == 'purify').elementAt(1); // 경로 [2, 3, 4], 붉은 선 2-3, 3-4
+    final w = World(L);
+    expect(w.launch(5), true); // 끝(4)에서 터질 예정
+    w.step(0.05); // 첫 걸음 도중
+    expect(w.walkTarget[5], 0);
+    w.step(double.infinity); // 2에 닿고 3으로 향한다 … 끝까지
+    expect(w.spent[5], true);
+    expect(w.cursed[2], true, reason: '끝(4)에서 터지면 2-3은 남는다');
+
+    final w2 = World(L);
+    w2.launch(5);
+    w2.step(0.05);
+    w2.explodeNext(5); // 다음 룬 = 2 에서 터진다
+    w2.step(double.infinity);
+    expect(w2.cursed[2], false);
+    expect(w2.cursed[3], true);
+  });
+
+  test('정화 룬: 터진 자리에 닿은 저주는 봉인 룬이 되어 깨야 한다', () {
+    final L = handLevels.where((l) => l.lesson == 'purify').elementAt(2);
+    final w = World(L);
+    w.launch(3);
+    w.step(double.infinity);
+    expect(w.purified[2], true);
+    expect(w.isSealAt(2), true);
+    w.now = 0;
+    w.tap(0);
+    w.step(double.infinity);
+    expect(w.broken[2], true);
+    expect(w.solved, true);
+  });
+
   test('생성기는 같은 시드에 같은 레벨을 내고 풀 수 있다', () {
     for (var k = 0; k < 12; k++) {
       final a1 = generateLevel('2026-9-17#$k/0', k);
@@ -112,6 +165,8 @@ class _Log implements WorldFx {
   void onDeflect(int i) => log.add('deflect$i');
   @override
   void onShellAbsorb(int i) => log.add('shell$i');
+  @override
+  void onPurify(int p, int at, List<int> edges, List<int> nodes) => log.add('purify$p@$at');
   @override
   void onFail(int i) => log.add('fail');
 }

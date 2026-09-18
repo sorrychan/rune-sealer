@@ -58,6 +58,13 @@ void main() {
       for (final i in b.shellSet) {
         expect(w.addShell(i), true, reason: '${s.key} shell $i');
       }
+      final ls = L.plan?.launches ?? const <int>[];
+      for (var j = 0; j < ls.length; j += 2) {
+        w.now = 0;
+        expect(w.launch(ls[j], ls[j + 1]), true, reason: '${s.key} launch ${ls[j]}');
+        w.step(double.infinity);
+        expect(w.failed, false, reason: '${s.key} failed during launch');
+      }
       for (final t in b.tapOrder) {
         w.now = 0;
         expect(w.tap(t), true, reason: '${s.key} tap $t');
@@ -79,11 +86,28 @@ void main() {
     }
   });
 
+  test('뒷면(침식)은 붉은 선과 정화 룬이 있고, 풀이가 정화 룬을 쓴다', () {
+    final erode = campaign.where((s) => s.face == Face.erode).toList();
+    expect(erode, isNotEmpty);
+    for (final s in erode) {
+      final L = s.level;
+      expect(L.edges.any((e) => e.cursed) || L.nodes.any((o) => o.isCurseLike), true, reason: s.key);
+      expect(L.nodes.any((o) => o.isPurifier), true, reason: s.key);
+      if (s.baked != null) expect(L.plan!.launches, isNotEmpty, reason: s.key);
+    }
+    for (final s in campaign.where((s) => s.face == Face.front)) {
+      expect(s.level.edges.any((e) => e.cursed), false, reason: '${s.key} front has cursed edge');
+      expect(s.level.nodes.any((o) => o.isPurifier), false, reason: '${s.key} front has purifier');
+    }
+  });
+
   test('아직 배우지 않은 규칙은 나오지 않는다', () {
     for (final s in campaign) {
       final L = s.level;
-      for (final n in L.nodes.where((o) => !o.isSeal)) {
-        expect(_allowed[s.chapter.id]!.contains(n.type), true, reason: '${s.key} has ${n.type}');
+      // 뒷면(침식)의 정화 룬 튜토리얼은 저주 룬을 정화하는 법도 가르치므로 저주를 허용한다
+      final allowed = {..._allowed[s.chapter.id]!, if (s.face == Face.erode) RuneType.curse};
+      for (final n in L.nodes.where((o) => !o.isSeal && !o.isPurifier)) {
+        expect(allowed.contains(n.type), true, reason: '${s.key} has ${n.type}');
       }
       if (s.chapter.id < 3) {
         expect(L.edges.any((ed) => ed.directed), false, reason: '${s.key} has directed edge');

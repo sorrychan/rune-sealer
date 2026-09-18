@@ -74,22 +74,25 @@ class ProgressStore extends ChangeNotifier {
   /// 이 유물이 다음 유물을 열 만큼 풀렸는가.
   bool chapterOpened(int chapterId) => clearedIn(chapterId) >= unlockNeed(chapterId);
 
-  /// 판 해금. 본편: 유물의 첫 판이거나 바로 앞 본편 판을 풀었을 때.
+  /// 뒷면(침식) 해금: 그 유물의 앞면을 해금 기준만큼 풀었을 때.
+  bool faceUnlocked(int chapterId, Face face) => face == Face.front ? chapterUnlocked(chapterId) : chapterOpened(chapterId);
+
+  /// 판 해금. 본편: 유물·면의 첫 판이거나 바로 앞 본편 판을 풀었을 때.
   /// 심화 해독: 갈라져 나오는 본편 판([deepAnchor])을 풀었을 때.
   bool stageUnlocked(int index) {
     final s = campaign[index];
-    if (!chapterUnlocked(s.chapter.id)) return false;
+    if (!faceUnlocked(s.chapter.id, s.face)) return false;
     if (s.stageIndex == 0 || isCleared(s)) return true;
     if (s.phase == Phase.deep) {
-      final (_, deep) = chapterTracks(s.chapter.id);
-      final anchor = deepAnchor(s.chapter.id, deep.indexOf(index));
+      final (_, deep) = chapterTracks(s.chapter.id, s.face);
+      final anchor = deepAnchor(s.chapter.id, deep.indexOf(index), s.face);
       return anchor >= 0 && isCleared(campaign[anchor]);
     }
     return isCleared(campaign[index - 1]);
   }
 
-  int clearedIn(int chapterId) {
-    final (a, b) = chapterRange(chapterId);
+  int clearedIn(int chapterId, [Face face = Face.front]) {
+    final (a, b) = chapterRange(chapterId, face);
     var n = 0;
     for (var i = a; i < b; i++) {
       if (isCleared(campaign[i])) n++;
@@ -97,8 +100,8 @@ class ProgressStore extends ChangeNotifier {
     return n;
   }
 
-  int perfectIn(int chapterId) {
-    final (a, b) = chapterRange(chapterId);
+  int perfectIn(int chapterId, [Face face = Face.front]) {
+    final (a, b) = chapterRange(chapterId, face);
     var n = 0;
     for (var i = a; i < b; i++) {
       if (isPerfect(campaign[i])) n++;
@@ -107,12 +110,12 @@ class ProgressStore extends ChangeNotifier {
   }
 
   /// 유물에서 다음에 풀 자리: 본편의 아직 안 푼 첫 판, 본편을 다 풀었으면 열린 심화 해독, 그것도 없으면 첫 판.
-  int resumeIndex(int chapterId) {
-    final (main, deep) = chapterTracks(chapterId);
+  int resumeIndex(int chapterId, [Face face = Face.front]) {
+    final (main, deep) = chapterTracks(chapterId, face);
     for (final i in [...main, ...deep]) {
       if (!isCleared(campaign[i]) && stageUnlocked(i)) return i;
     }
-    return main.isEmpty ? chapterRange(chapterId).$1 : main.first;
+    return main.isEmpty ? chapterRange(chapterId, face).$1 : main.first;
   }
 
   /// 마지막 유물까지 해금 기준만큼 풀었는가 (데일리 개방 조건).

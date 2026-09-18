@@ -19,12 +19,16 @@ class Solution {
 
   /// 보호막을 씌운 룬 (같은 룬이 여러 번 나오면 여러 겹).
   final List<int> shellSet;
-  const Solution(this.taps, this.cuts, this.cutSet, this.tapOrder, [this.shellSet = const []]);
+
+  /// 정화 룬 출발 [룬, 터지는 순번, …] (Plan.launches와 같은 꼴).
+  final List<int> launches;
+  const Solution(this.taps, this.cuts, this.cutSet, this.tapOrder, [this.shellSet = const [], this.launches = const []]);
 
   int get shells => shellSet.length;
+  int get launchCount => launches.length ~/ 2;
 
   @override
-  String toString() => 'taps=$taps cuts=$cuts cutSet=$cutSet shells=$shellSet order=$tapOrder';
+  String toString() => 'taps=$taps cuts=$cuts cutSet=$cutSet shells=$shellSet launches=$launches order=$tapOrder';
 }
 
 /// [maxTaps]·[maxCuts]·[maxShells] 안에서 해를 찾는다. [budget]은 시뮬레이션 횟수 상한(넘으면 null).
@@ -36,18 +40,21 @@ Solution? solveLevel(Level level, int maxTaps, int maxCuts, [int budget = 200000
 Solution? solveFrom(World base, int maxTaps, int maxCuts, [int budget = 200000, int maxShells = 0, SolveStats? stats]) {
   final level = base.level;
   final n = level.nodes;
+  // 누를 후보: 봉인 룬. 정화 룬이 있는 판에서는 정화되면 봉인 룬이 되는 저주 룬도 포함한다.
+  // (저주를 그대로 누르면 실패라 바로 걸러진다)
+  final hasPurifier = n.any((o) => o.isPurifier);
   final seals = <int>[];
   for (var i = 0; i < n.length; i++) {
-    if (n[i].isSeal) seals.add(i);
+    if (n[i].isSeal || (hasPurifier && n[i].isCurseLike)) seals.add(i);
   }
 
-  // 끊을 후보: 특수 룬이 걸린 선. 저주에서 나가는 한 방향 선은 무해하므로 제외. 이미 끊긴 선도 제외.
+  // 끊을 후보: 특수 룬이 걸린 선. 저주에서 나가는 한 방향 선은 무해하므로 제외. 이미 끊긴 선·붉은 선도 제외.
   final cands = <int>[];
   for (var k = 0; k < level.edges.length; k++) {
-    if (base.cut[k]) continue;
+    if (base.cut[k] || base.cursed[k]) continue;
     final ed = level.edges[k];
     final na = n[ed.a], nb = n[ed.b];
-    if ((na.isSeal || na.isWarden) && (nb.isSeal || nb.isWarden)) continue;
+    if ((na.isSeal || na.isInert) && (nb.isSeal || nb.isInert)) continue;
     if (ed.directed && na.isCurseLike && nb.isSeal) continue;
     cands.add(k);
   }
@@ -64,19 +71,11 @@ Solution? solveFrom(World base, int maxTaps, int maxCuts, [int budget = 200000, 
   }
 
   rs(0, []);
-  // 길이 → 사전순. List.sort는 안정 정렬이 아니므로 동률 순서를 명시해 결과를 고정한다.
-  subsets.sort((x, y) {
-    if (x.length != y.length) return x.length.compareTo(y.length);
-    for (var i = 0; i < x.length; i++) {
-      if (x[i] != y[i]) return x[i].compareTo(y[i]);
-    }
-    return 0;
-  });
 
-  // 보호막을 씌울 자리: 수호 룬을 뺀 모든 룬의 중복 조합 (같은 룬에 여러 겹 가능).
+  // 보호막을 씌울 자리: 수호·정화 룬을 뺀 모든 룬의 중복 조합 (같은 룬에 여러 겹 가능).
   final targets = <int>[];
   for (var i = 0; i < n.length; i++) {
-    if (!n[i].isWarden) targets.add(i);
+    if (!n[i].isInert) targets.add(i);
   }
   final shellSets = <List<int>>[];
   void rsh(int start, List<int> cur) {
@@ -91,6 +90,30 @@ Solution? solveFrom(World base, int maxTaps, int maxCuts, [int budget = 200000, 
 
   rsh(0, []);
 
+  // 정화 룬 출발: 아직 안 쓴 정화 룬마다 (안 보냄 | 순번 0..L-1 에서 터짐). [p, j, p, j, …] 꼴.
+  final purifiers = <int>[];
+  for (var i = 0; i < n.length; i++) {
+    if (n[i].isPurifier && !base.spent[i] && n[i].path.isNotEmpty) purifiers.add(i);
+  }
+  final launchSets = <List<int>>[];
+  void rl(int pi, List<int> cur) {
+    if (pi == purifiers.length) {
+      launchSets.add(List.of(cur));
+      return;
+    }
+    rl(pi + 1, cur);
+    final p = purifiers[pi];
+    for (var j = 0; j < n[p].path.length; j++) {
+      cur.add(p);
+      cur.add(j);
+      rl(pi + 1, cur);
+      cur.removeLast();
+      cur.removeLast();
+    }
+  }
+
+  rl(0, []);
+
   int lex(List<int> x, List<int> y) {
     if (x.length != y.length) return x.length.compareTo(y.length);
     for (var i = 0; i < x.length; i++) {
@@ -99,21 +122,25 @@ Solution? solveFrom(World base, int maxTaps, int maxCuts, [int budget = 200000, 
     return 0;
   }
 
-  // 준비 동작(끊기 + 보호막) 조합. 총 개수 → 보호막 수 → 끊기 사전순 → 보호막 사전순.
-  final preps = <(List<int>, List<int>)>[
+  // 준비 동작(끊기 + 보호막 + 정화 출발) 조합. 총 개수 → 보호막 수 → 출발 수 → 각각 사전순.
+  final preps = <(List<int>, List<int>, List<int>)>[
     for (final cs in subsets)
-      for (final ss in shellSets) (cs, ss),
+      for (final ss in shellSets)
+        for (final ls in launchSets) (cs, ss, ls),
   ];
   preps.sort((p, q) {
-    final tp = p.$1.length + p.$2.length, tq = q.$1.length + q.$2.length;
+    final tp = p.$1.length + p.$2.length + p.$3.length ~/ 2, tq = q.$1.length + q.$2.length + q.$3.length ~/ 2;
     if (tp != tq) return tp.compareTo(tq);
     if (p.$2.length != q.$2.length) return p.$2.length.compareTo(q.$2.length);
-    final c = lex(p.$1, q.$1);
-    return c != 0 ? c : lex(p.$2, q.$2);
+    if (p.$3.length != q.$3.length) return p.$3.length.compareTo(q.$3.length);
+    var c = lex(p.$1, q.$1);
+    if (c != 0) return c;
+    c = lex(p.$2, q.$2);
+    return c != 0 ? c : lex(p.$3, q.$3);
   });
 
   var used = 0;
-  bool test((List<int>, List<int>) prep, List<int> taps) {
+  bool test((List<int>, List<int>, List<int>) prep, List<int> taps) {
     used++;
     final w = base.copyQuiet();
     for (final k in prep.$1) {
@@ -121,6 +148,12 @@ Solution? solveFrom(World base, int maxTaps, int maxCuts, [int budget = 200000, 
     }
     for (final i in prep.$2) {
       if (!w.addShell(i)) return false;
+    }
+    for (var j = 0; j < prep.$3.length; j += 2) {
+      w.now = 0;
+      if (!w.launch(prep.$3[j], prep.$3[j + 1])) return false;
+      w.step(double.infinity);
+      if (w.failed) return false;
     }
     for (final t in taps) {
       w.now = 0;
@@ -149,7 +182,7 @@ Solution? solveFrom(World base, int maxTaps, int maxCuts, [int budget = 200000, 
       }
 
       rec(0);
-      if (found != null) return Solution(k, prep.$1.length, prep.$1, found!, prep.$2);
+      if (found != null) return Solution(k, prep.$1.length, prep.$1, found!, prep.$2, prep.$3);
       if (used > budget) {
         stats?.exhausted = true;
         return null;

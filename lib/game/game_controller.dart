@@ -28,7 +28,7 @@ class NodeVis {
 }
 
 class EdgeVis {
-  double cutT = 0, vpulse = 0;
+  double cutT = 0, vpulse = 0, purT = 0;
   double cx = 0, cy = 0;
 }
 
@@ -109,7 +109,7 @@ class GameController extends ChangeNotifier implements WorldFx {
   HintStatus? hintNotice;
   double _hintNoticeT = 0;
   int _hintToken = 0;
-  final List<int> _doneTaps = [], _doneShells = [];
+  final List<int> _doneTaps = [], _doneShells = [], _doneLaunches = [];
 
   /// 힘이 아직 이동 중이면 힌트를 계산할 수 없다 (결과가 정해지지 않았다).
   bool get canHint => !isTutorial && state == PlayState.play && !cardOpen && !hintBusy && world.queue.isEmpty;
@@ -182,6 +182,7 @@ class GameController extends ChangeNotifier implements WorldFx {
     _clearHint();
     _doneTaps.clear();
     _doneShells.clear();
+    _doneLaunches.clear();
     hintNotice = null;
     state = PlayState.play;
     stateT = 0;
@@ -242,7 +243,8 @@ class GameController extends ChangeNotifier implements WorldFx {
       }
     }
     // 심화 해독은 곁가지라 한 판 풀 때마다 회로로 돌아간다. 본편은 끝까지 이어 가다가 마지막 판에서 돌아간다.
-    final mainContinues = st.phase.isMain && next < campaign.length && campaign[next].chapter.id == st.chapter.id && campaign[next].phase.isMain;
+    final mainContinues =
+        st.phase.isMain && next < campaign.length && campaign[next].chapter.id == st.chapter.id && campaign[next].face == st.face && campaign[next].phase.isMain;
     if (!mainContinues) {
       final cb = onChapterEnd;
       if (cb != null) {
@@ -284,11 +286,31 @@ class GameController extends ChangeNotifier implements WorldFx {
   /// 탭 (드래그 없이 손을 뗐을 때)
   void tapAt(double x, double y) {
     if (cardOpen || state != PlayState.play) return;
+    // 걷는 중인 정화 룬을 누르면 다음 룬에서 터진다
+    final wp = _walkerAt(x, y);
+    if (wp >= 0) {
+      idleT = 0;
+      if (world.explodeNext(wp)) {
+        vis[wp].flash = 1;
+        Sfx.ui();
+      }
+      return;
+    }
     final i = nodeAt(x, y);
     if (i < 0) return;
-    final t = level.nodes[i].type;
+    final t = world.typeOf(i); // 정화된 저주는 봉인 룬
     idleT = 0;
-    if (t == RuneType.deflect || t == RuneType.warden) {
+    if (t == RuneType.purifier) {
+      world.now = clock;
+      if (world.launch(i)) {
+        vis[i].flash = 1;
+        _clearHint();
+        Sfx.ui();
+      } else {
+        vis[i].wob = 1;
+        Sfx.denied();
+      }
+    } else if (t == RuneType.deflect || t == RuneType.warden) {
       vis[i].wob = 1;
     } else if (t == RuneType.seal && world.broken[i]) {
       // 이미 깨진 룬
@@ -324,7 +346,15 @@ class GameController extends ChangeNotifier implements WorldFx {
         }
         continue;
       }
-      world.cutEdge(k);
+      if (!world.cutEdge(k)) {
+        // 붉은 선은 끊을 수 없다
+        if (hudShakeCut <= 0) {
+          edgeVis[k].purT = 0.6;
+          Sfx.denied();
+          hudShakeCut = 0.4;
+        }
+        continue;
+      }
       cuts--;
       _clearHint();
       idleT = 0;
@@ -335,6 +365,35 @@ class GameController extends ChangeNotifier implements WorldFx {
       particles.emit(ev.cx, ev.cy, 8, GlowColor.cyan, boardSize * 0.12, runeRadius * 0.24, 0.45);
       Sfx.cut();
     }
+  }
+
+  // ── 정화 룬 ──
+  /// 걷는 중인 정화 룬 [p]의 화면 위치. 걷고 있지 않으면 null.
+  Offset? walkerPos(int p) {
+    for (final ev in world.queue) {
+      if (ev.walker != p) continue;
+      final k = ((clock - ev.start) / world.len[ev.edge]).clamp(0.0, 1.0).toDouble();
+      final a = level.nodes[ev.from], b = level.nodes[ev.to];
+      return Offset(px(a.x + (b.x - a.x) * k), py(a.y + (b.y - a.y) * k));
+    }
+    return null;
+  }
+
+  /// (x, y) 근처에서 걷는 중인 정화 룬. 없으면 -1.
+  int _walkerAt(double x, double y) {
+    var best = -1;
+    var bd = hitRadius;
+    for (var p = 0; p < level.nodes.length; p++) {
+      if (!level.nodes[p].isPurifier || world.walkTarget[p] < 0) continue;
+      final pos = walkerPos(p);
+      if (pos == null) continue;
+      final d = (pos - Offset(x, y)).distance;
+      if (d < bd) {
+        bd = d;
+        best = p;
+      }
+    }
+    return best;
   }
 
   // ── 보호막 껍데기 끌기 ──
@@ -398,7 +457,7 @@ class GameController extends ChangeNotifier implements WorldFx {
       notifyListeners();
       return;
     }
-    final q = HintQuery(world: world, taps: taps, cuts: cuts, shells: shells, doneTaps: List.of(_doneTaps), doneShells: List.of(_doneShells));
+    final q = HintQuery(world: world, taps: taps, cuts: cuts, shells: shells, doneTaps: List.of(_doneTaps), doneShells: List.of(_doneShells), doneLaunches: List.of(_doneLaunches));
     final token = ++_hintToken;
     // 저장된 풀이를 그대로 따라갈 수 있으면 즉시 끝난다. 아니면 다시 풀어야 하므로 격리에서 돌린다.
     var r = followPlan(q);
@@ -439,6 +498,14 @@ class GameController extends ChangeNotifier implements WorldFx {
       if (idleT < hintDelay) return null;
       final h = level.hint;
       if (h == null) return null;
+      if (h.launch != null && !world.spent[h.launch!] && world.walkTarget[h.launch!] < 0) {
+        final planned = level.plan?.launches ?? const [];
+        var at = level.nodes[h.launch!].path.length - 1;
+        for (var j = 0; j + 1 < planned.length; j += 2) {
+          if (planned[j] == h.launch) at = planned[j + 1];
+        }
+        return (level: maxHintLevel, move: Move(MoveKind.launch, h.launch!, at));
+      }
       if (h.shell != null && shells > 0) return (level: maxHintLevel, move: Move(MoveKind.shell, h.shell!));
       if (h.cut != null && cuts > 0 && !world.cut[h.cut!]) return (level: maxHintLevel, move: Move(MoveKind.cut, h.cut!));
       if (h.tap != null && taps > 0 && !world.broken[h.tap!]) return (level: maxHintLevel, move: Move(MoveKind.tap, h.tap!));
@@ -466,8 +533,12 @@ class GameController extends ChangeNotifier implements WorldFx {
     final out = <int>[];
     for (var i = 0; i < level.nodes.length; i++) {
       final n = level.nodes[i];
-      if (n.isWarden) continue;
-      if (m.kind == MoveKind.tap && (!n.isSeal || world.broken[i])) continue;
+      if (m.kind == MoveKind.launch) {
+        if (!n.isPurifier || world.spent[i]) continue;
+      } else {
+        if (n.isInert) continue;
+        if (m.kind == MoveKind.tap && (!world.isSealAt(i) || world.broken[i])) continue;
+      }
       final same = orb != null ? orb[i] == orb[m.index] : (i == m.index || level.edges.any((ed) => ed.touches(i) && ed.touches(m.index)));
       if (same) out.add(i);
     }
@@ -475,6 +546,26 @@ class GameController extends ChangeNotifier implements WorldFx {
   }
 
   // ── 연출 훅 (World → 화면) ──
+  @override
+  void onPurify(int p, int at, List<int> edges, List<int> nodes) {
+    final path = level.nodes[p].path;
+    final i = path.indexOf(at);
+    _doneLaunches.addAll([p, i < 0 ? path.length - 1 : i]);
+    final n = level.nodes[at];
+    vis[at].flash = 1;
+    particles.emit(px(n.x), py(n.y), 22, GlowColor.mint, boardSize * 0.3, runeRadius * 0.34, 0.7);
+    for (final k in edges) {
+      edgeVis[k].purT = 1;
+    }
+    for (final i in nodes) {
+      vis[i].flash = 1;
+      vis[i].wob = 1;
+      final o = level.nodes[i];
+      particles.emit(px(o.x), py(o.y), 8, GlowColor.mint, boardSize * 0.14, runeRadius * 0.26, 0.5);
+    }
+    Sfx.purify();
+  }
+
   @override
   void onShellAbsorb(int i) {
     final n = level.nodes[i];
@@ -589,6 +680,7 @@ class GameController extends ChangeNotifier implements WorldFx {
       v.vring = math.max(0, v.vring - dt * 1.4);
     }
     for (final ev in edgeVis) {
+      ev.purT = math.max(0, ev.purT - dt * 1.2);
       ev.cutT = math.max(0, ev.cutT - dt * 1.6);
       ev.vpulse = math.max(0, ev.vpulse - dt * 1.2);
     }

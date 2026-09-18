@@ -1,7 +1,8 @@
 """rune_seal core의 Python 포트 (검증·튜닝용). lib/core/*.dart 와 1:1."""
 import math
 M = 0xFFFFFFFF
-SEAL, CURSE, SHIELD, DEFLECT, WARDEN = 'seal', 'curse', 'shield', 'deflect', 'warden'
+SEAL, CURSE, SHIELD, DEFLECT, WARDEN, PURIFIER = 'seal', 'curse', 'shield', 'deflect', 'warden', 'purifier'
+INERT = (WARDEN, PURIFIER)
 
 def hash_string(s):
     h = 2166136261
@@ -23,16 +24,18 @@ class Rng:
     def next_int(self, n): return math.floor(self.next() * n)
 
 class Node:
-    __slots__ = ('x', 'y', 'type', 'hp', 'shield')
-    def __init__(s, x, y, type=SEAL, hp=1, shield=1): s.x, s.y, s.type, s.hp, s.shield = x, y, type, hp, shield
+    __slots__ = ('x', 'y', 'type', 'hp', 'shield', 'path')
+    def __init__(s, x, y, type=SEAL, hp=1, shield=1, path=()): s.x, s.y, s.type, s.hp, s.shield, s.path = x, y, type, hp, shield, list(path)
+    @property
+    def is_inert(s): return s.type in INERT
     @property
     def is_seal(s): return s.type == SEAL
     @property
     def curse_like(s): return s.type in (CURSE, SHIELD)
 
 class Edge:
-    __slots__ = ('a', 'b', 'directed')
-    def __init__(s, a, b, directed=False): s.a, s.b, s.directed = a, b, directed
+    __slots__ = ('a', 'b', 'directed', 'cursed')
+    def __init__(s, a, b, directed=False, cursed=False): s.a, s.b, s.directed, s.cursed = a, b, directed, cursed
     def touches(s, i): return s.a == i or s.b == i
     def other(s, i): return s.b if s.a == i else s.a
 
@@ -67,27 +70,74 @@ class World:
         for k, e in enumerate(level.edges):
             s.inc[e.a].append(k); s.inc[e.b].append(k)
         s.shell = [0] * len(n)
+        s.cursed = [e.cursed for e in level.edges]
+        s.purified = [False] * len(n)
+        s.walk_target = [-1] * len(n); s.explode_at = [-1] * len(n); s.spent = [False] * len(n)
         s.queue = []; s.seq = 0; s.now = 0.0; s.failed = False
+
+    def type_of(s, i): return SEAL if s.purified[i] else s.level.nodes[i].type
+    def is_seal_at(s, i): return s.type_of(i) == SEAL
+    def is_curse_like_at(s, i): return s.type_of(i) in (CURSE, SHIELD)
+    def edge_between(s, a, b):
+        for k in s.inc[a]:
+            if s.level.edges[k].touches(b): return k
+        return -1
 
     def add_shell(s, i):
         n = s.level.nodes[i]
-        if n.type == WARDEN or (n.is_seal and s.broken[i]) or s.shell[i] >= 3: return False
+        if n.is_inert or (s.is_seal_at(i) and s.broken[i]) or s.shell[i] >= 3: return False
         s.shell[i] += 1; return True
+
+    def cut_edge(s, k):
+        if s.cursed[k]: return False
+        s.cut[k] = True
+        s.queue = [ev for ev in s.queue if not (ev[3] == k and ev[5] < 0)]
+        return True
+
+    def launch(s, p, explode=-1):
+        n = s.level.nodes[p]
+        if n.type != PURIFIER or s.spent[p] or s.walk_target[p] >= 0 or not n.path: return False
+        s.explode_at[p] = len(n.path) - 1 if explode < 0 or explode >= len(n.path) else explode
+        s.walk_step(p, p, 0); return True
+
+    def explode_next(s, p):
+        if s.walk_target[p] < 0 or s.spent[p]: return False
+        s.explode_at[p] = s.walk_target[p]; return True
+
+    def walk_step(s, p, frm, idx):
+        to = s.level.nodes[p].path[idx]
+        k = s.edge_between(frm, to)
+        s.walk_target[p] = idx
+        if k < 0: s.explode(p, frm); return
+        s.queue.append((s.now + s.len[k], s.seq, to, k, False, p)); s.seq += 1
+
+    def arrive_walk(s, ev):
+        p = ev[5]; idx = s.walk_target[p]; path = s.level.nodes[p].path
+        if idx >= s.explode_at[p] or idx >= len(path) - 1: s.explode(p, ev[2])
+        else: s.walk_step(p, ev[2], idx + 1)
+
+    def explode(s, p, at):
+        s.spent[p] = True; s.walk_target[p] = -1
+        for k in s.inc[at]:
+            if s.cursed[k]: s.cursed[k] = False
+            o = s.level.edges[k].other(at)
+            if s.is_curse_like_at(o): s.purified[o] = True; s.hp[o] = 1; s.sh[o] = 0
+        if s.is_curse_like_at(at): s.purified[at] = True; s.hp[at] = 1; s.sh[at] = 0
 
     def emit_from(s, i, curse, except_edge):
         for k in s.inc[i]:
             if s.cut[k] or k == except_edge: continue
             e = s.level.edges[k]
             if e.directed and e.a != i: continue
-            to = e.other(i); tn = s.level.nodes[to]
-            if not curse and tn.is_seal and s.broken[to]: continue
-            if curse and not tn.is_seal: continue
-            if tn.type == WARDEN: continue
-            s.queue.append((s.now + s.len[k], s.seq, to, k, curse)); s.seq += 1
+            to = e.other(i); tt = s.type_of(to)
+            if not curse and tt == SEAL and s.broken[to]: continue
+            if curse and tt != SEAL: continue
+            if s.level.nodes[to].is_inert: continue
+            s.queue.append((s.now + s.len[k], s.seq, to, k, curse, -1)); s.seq += 1
 
     def hit(s, i, curse, via):
-        t = s.level.nodes[i].type
-        if t == WARDEN: return
+        if s.level.nodes[i].is_inert: return
+        t = s.type_of(i)
         if not curse and s.shell[i] > 0:
             s.shell[i] -= 1; return
         if t == SEAL:
@@ -105,16 +155,15 @@ class World:
             if curse: return
             if s.sh[i] > 0: s.sh[i] -= 1
             else: s.fail()
-        else:
+        elif t == DEFLECT:
             if curse or s.sh[i] <= 0: return
             s.sh[i] -= 1; s.emit_from(i, True, via)
 
     def fail(s): s.failed = True; s.queue.clear()
 
     def tap(s, i):
-        n = s.level.nodes[i]
-        if n.curse_like: s.fail(); return True
-        if n.type == DEFLECT or n.type == WARDEN or s.broken[i]: return False
+        if s.is_curse_like_at(i): s.fail(); return True
+        if s.type_of(i) == DEFLECT or s.level.nodes[i].is_inert or s.broken[i]: return False
         s.hit(i, False, -1); return True
 
     def run(s):
@@ -124,24 +173,28 @@ class World:
             if guard > 5000: s.fail(); break
             if not s.queue: break
             m = min(range(len(s.queue)), key=lambda j: (s.queue[j][0], s.queue[j][1]))
-            t, _, to, k, curse = s.queue.pop(m)
-            s.now = t
-            s.hit(to, curse, k)
+            ev = s.queue.pop(m)
+            s.now = ev[0]
+            if ev[5] >= 0: s.arrive_walk(ev)
+            elif s.cursed[ev[3]]: s.fail()
+            else: s.hit(ev[2], ev[4], ev[3])
 
     @property
     def solved(s):
         if s.failed or s.queue: return False
-        return all(s.broken[i] for i, o in enumerate(s.level.nodes) if o.is_seal)
+        return all(s.broken[i] for i in range(len(s.level.nodes)) if s.is_seal_at(i))
 
 class Budget(Exception): pass
 
 def solve(level, max_taps, max_cuts, budget=200000, max_shells=0):
     n = level.nodes
-    seals = [i for i, o in enumerate(n) if o.is_seal]
+    has_pur = any(o.type == PURIFIER for o in n)
+    seals = [i for i, o in enumerate(n) if o.is_seal or (has_pur and o.curse_like)]
     cands = []
     for k, e in enumerate(level.edges):
+        if e.cursed: continue
         na, nb = n[e.a], n[e.b]
-        if (na.is_seal or na.type == WARDEN) and (nb.is_seal or nb.type == WARDEN): continue
+        if (na.is_seal or na.is_inert) and (nb.is_seal or nb.is_inert): continue
         if e.directed and na.curse_like and nb.is_seal: continue
         cands.append(k)
     subsets = []
@@ -151,8 +204,7 @@ def solve(level, max_taps, max_cuts, budget=200000, max_shells=0):
         for i in range(start, len(cands)):
             cur.append(cands[i]); rs(i + 1, cur); cur.pop()
     rs(0, [])
-    subsets.sort(key=lambda x: (len(x), x))
-    targets = [i for i, o in enumerate(n) if o.type != WARDEN]
+    targets = [i for i, o in enumerate(n) if not o.is_inert]
     shell_sets = []
     def rsh(start, cur):
         shell_sets.append(list(cur))
@@ -160,16 +212,30 @@ def solve(level, max_taps, max_cuts, budget=200000, max_shells=0):
         for i in range(start, len(targets)):
             cur.append(targets[i]); rsh(i, cur); cur.pop()
     rsh(0, [])
-    preps = [(cs, ss) for cs in subsets for ss in shell_sets]
-    preps.sort(key=lambda p: (len(p[0]) + len(p[1]), len(p[1]), p[0], p[1]))
+    purifiers = [i for i, o in enumerate(n) if o.type == PURIFIER and o.path]
+    launch_sets = []
+    def rl(pi, cur):
+        if pi == len(purifiers): launch_sets.append(list(cur)); return
+        rl(pi + 1, cur)
+        p = purifiers[pi]
+        for j in range(len(n[p].path)):
+            cur += [p, j]; rl(pi + 1, cur); del cur[-2:]
+    rl(0, [])
+    preps = [(cs, ss, ls) for cs in subsets for ss in shell_sets for ls in launch_sets]
+    preps.sort(key=lambda p: (len(p[0]) + len(p[1]) + len(p[2]) // 2, len(p[1]), len(p[2]), p[0], p[1], p[2]))
     used = [0]
     def test(prep, taps):
         used[0] += 1
-        cs, ss = prep
+        cs, ss, ls = prep
         w = World(level)
         for k in cs: w.cut[k] = True
         for i in ss:
             if not w.add_shell(i): return False
+        for j in range(0, len(ls), 2):
+            w.now = 0.0
+            if not w.launch(ls[j], ls[j + 1]): return False
+            w.run()
+            if w.failed: return False
         for t in taps:
             w.now = 0.0
             if not w.tap(t): return False
@@ -188,7 +254,7 @@ def solve(level, max_taps, max_cuts, budget=200000, max_shells=0):
                 while i < len(seals) and found[0] is None:
                     cur.append(seals[i]); rec(i); cur.pop(); i += 1
             rec(0)
-            if found[0] is not None: return (k, len(cs[0]), cs[0], found[0], cs[1])
+            if found[0] is not None: return (k, len(cs[0]), cs[0], found[0], cs[1], cs[2])
             if used[0] > budget: return None
     return None
 

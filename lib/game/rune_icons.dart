@@ -5,7 +5,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
-import 'game_painter.dart' show gold, cyan, violet, ink, silver;
+import 'game_painter.dart' show gold, cyan, violet, ink, silver, mint;
 
 const _red = Color(0xFFE0445A);
 
@@ -132,6 +132,26 @@ class RuneIconPainter extends CustomPainter {
         c.drawCircle(const Offset(102, 44), 12, st..color = _red);
         x(const Offset(102, 44), 4.5, _red);
         c.drawCircle(const Offset(102, 44), 19, st..color = silver);
+      case 'purify':
+        // 왼쪽 정화 룬(삼각) → 점선 길 → 가운데 룬에서 터져 오른쪽 붉은 선을 지운다
+        final tri = Path()
+          ..moveTo(24, 32)
+          ..lineTo(36, 54)
+          ..lineTo(12, 54)
+          ..close();
+        c.drawPath(tri, fill..color = const Color(0xFF10201C));
+        c.drawPath(tri, st..color = mint);
+        for (final dx in [44.0, 52.0, 60.0]) {
+          c.drawCircle(Offset(dx, 44), 1.6, fill..color = mint.withAlpha(150));
+        }
+        c.drawCircle(const Offset(72, 44), 9, fill..color = const Color(0xFF1D1608));
+        c.drawCircle(const Offset(72, 44), 9, st..color = gold);
+        c.drawCircle(const Offset(72, 44), 16, st..color = mint.withAlpha(170));
+        c.drawLine(const Offset(81, 44), const Offset(118, 44), st..color = _red.withAlpha(90)..strokeWidth = 5);
+        st.strokeWidth = 2;
+        for (var x0 = 86.0; x0 < 116; x0 += 8) {
+          c.drawLine(Offset(x0, 44), Offset(x0 + 3, 40), st..color = _red);
+        }
       case 'deflect':
         final dm = Path()
           ..moveTo(66, 26)

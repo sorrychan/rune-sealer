@@ -17,6 +17,10 @@ enum RuneType {
   /// 은백 수호 룬. 힘이 닿아도 아무 일 없고 누를 수도 없다.
   /// 여기서 보호막 껍데기를 끌어다 다른 룬에 씌운다 (개수는 [Level.shells]).
   warden,
+
+  /// 담청 정화 룬 (침식 뒷면). 누르면 [RuneNode.path]를 따라 걷고, 걷는 동안 한 번 더 누르면
+  /// 다음 룬에 닿는 순간 터진다(안 누르면 끝에서 터진다). 터진 자리에 닿은 붉은 선과 저주가 정화된다.
+  purifier,
 }
 
 class RuneNode {
@@ -25,24 +29,33 @@ class RuneNode {
   final int hp; // 봉인 고리 수 (seal만 의미)
   final int shield; // 방패 수 (shield만 의미)
 
+  /// 정화 룬이 걷는 경로: 이 룬 다음에 닿을 룬들을 순서대로 (이웃한 룬끼리 선으로 이어져 있어야 한다).
+  final List<int> path;
+
   const RuneNode(
     this.x,
     this.y, {
     this.type = RuneType.seal,
     this.hp = 1,
     this.shield = 1,
+    this.path = const [],
   });
 
   bool get isSeal => type == RuneType.seal;
   bool get isCurseLike => type == RuneType.curse || type == RuneType.shield;
   bool get isWarden => type == RuneType.warden;
+  bool get isPurifier => type == RuneType.purifier;
 
-  RuneNode copyWith({RuneType? type, int? hp, int? shield}) => RuneNode(
+  /// 힘을 받지 않는 룬 (수호·정화).
+  bool get isInert => type == RuneType.warden || type == RuneType.purifier;
+
+  RuneNode copyWith({RuneType? type, int? hp, int? shield, List<int>? path}) => RuneNode(
         x,
         y,
         type: type ?? this.type,
         hp: hp ?? this.hp,
         shield: shield ?? this.shield,
+        path: path ?? this.path,
       );
 }
 
@@ -52,7 +65,10 @@ class Edge {
   /// true면 a → b 한 방향으로만 힘이 흐른다.
   final bool directed;
 
-  const Edge(this.a, this.b, {this.directed = false});
+  /// 붉은 선(침식). 힘이 닿으면 실패하고 끊을 수 없다. 정화 룬의 폭발로만 지워진다.
+  final bool cursed;
+
+  const Edge(this.a, this.b, {this.directed = false, this.cursed = false});
 
   bool touches(int i) => a == i || b == i;
   int other(int i) => a == i ? b : a;
@@ -62,14 +78,18 @@ class Edge {
 /// 유일한 정답은 아니다. 최소 해 가운데 하나다.
 class Plan {
   final List<int> cuts, shells, taps;
-  const Plan({this.cuts = const [], this.shells = const [], required this.taps});
+
+  /// 정화 룬 출발: [룬, 터지는 경로 순번, 룬, 순번, …] 짝으로 납작하게. 순번은 path의 인덱스(0 = 첫 도착 룬).
+  final List<int> launches;
+  const Plan({this.cuts = const [], this.shells = const [], required this.taps, this.launches = const []});
 }
 
 class Hint {
   final int? tap; // 눌러야 할 룬 인덱스
   final int? cut; // 끊어야 할 선 인덱스
   final int? shell; // 보호막을 씌워야 할 룬 인덱스
-  const Hint({this.tap, this.cut, this.shell});
+  final int? launch; // 출발시켜야 할 정화 룬 인덱스
+  const Hint({this.tap, this.cut, this.shell, this.launch});
 }
 
 /// 유물 안에서의 구간. 도입 → 익히기 → 섞기가 본편(회로의 줄기)이고, 심화 해독은 곁가지다.

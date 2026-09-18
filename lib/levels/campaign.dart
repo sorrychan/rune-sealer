@@ -36,10 +36,15 @@ const chapters = <ChapterDef>[
 /// 다음 유물이 열리는 데 필요한 비율.
 const unlockRatio = 0.8;
 
+/// 유물의 앞면(봉인)과 뒷면(침식). 뒷면은 같은 문양에 붉은 선과 정화 룬을 얹어 다시 푸는 층이며,
+/// 앞면을 [unlockRatio]만큼 풀면 다음 유물과 함께 열린다.
+enum Face { front, erode }
+
 /// 캠페인의 한 자리.
 class StageRef {
   final ChapterDef chapter;
-  final int stageIndex; // 유물 안 순번 (0부터)
+  final Face face;
+  final int stageIndex; // 유물·면 안 순번 (0부터)
   final Phase phase;
 
   /// 진행 저장에 쓰는 고정 키. 판이 늘어도 기존 판의 키는 바뀌지 않는다.
@@ -49,42 +54,49 @@ class StageRef {
   /// 구운 판의 난이도 점수와 검증된 최소 해 (도입 판은 null).
   final BakedStage? baked;
 
-  StageRef._(this.chapter, this.stageIndex, this.phase, this.key, Level raw, this.baked)
+  StageRef._(this.chapter, this.face, this.stageIndex, this.phase, this.key, Level raw, this.baked)
       : level = raw.placedAt(chapter.id, stageIndex, phase);
 }
 
 const _phaseTag = {Phase.learn: 'learn', Phase.mix: 'mix', Phase.deep: 'deep'};
 
-/// 전체 캠페인을 순서대로 편 목록. 유물마다 본편이 먼저, 심화 해독이 뒤에 온다.
+/// 전체 캠페인을 순서대로 편 목록: 모든 유물의 앞면이 먼저, 그 뒤에 모든 유물의 뒷면.
+/// 유물·면 안에서는 본편(도입 → 익히기 → 섞기)이 먼저, 심화 해독이 뒤에 온다.
+/// 뒷면의 도입(정화 룬 튜토리얼)은 첫 유물에만 있다.
 final List<StageRef> campaign = () {
   final out = <StageRef>[];
-  for (final ch in chapters) {
-    var k = 0;
-    var h = 0;
-    for (final hand in handLevels.where((l) => ch.lessons.contains(l.lesson))) {
-      out.add(StageRef._(ch, k++, Phase.intro, 'c${ch.id}-intro-${h++}', hand, null));
-    }
-    final baked = bakedStages[ch.id] ?? const <BakedStage>[];
-    for (final phase in [Phase.learn, Phase.mix, Phase.deep]) {
-      var i = 0;
-      for (final b in baked.where((b) => b.phase == phase)) {
-        out.add(StageRef._(ch, k++, phase, 'c${ch.id}-${_phaseTag[phase]}-${i++}', b.level, b));
+  for (final face in Face.values) {
+    for (final ch in chapters) {
+      var k = 0;
+      var h = 0;
+      final tag = face == Face.front ? '' : 'erode-';
+      final lessons = face == Face.front ? ch.lessons : (ch.id == chapters.first.id ? const ['purify'] : const <String>[]);
+      for (final hand in handLevels.where((l) => lessons.contains(l.lesson))) {
+        out.add(StageRef._(ch, face, k++, Phase.intro, 'c${ch.id}-${tag}intro-${h++}', hand, null));
+      }
+      final baked = (face == Face.front ? bakedStages[ch.id] : erodedStages[ch.id]) ?? const <BakedStage>[];
+      for (final phase in [Phase.learn, Phase.mix, Phase.deep]) {
+        var i = 0;
+        for (final b in baked.where((b) => b.phase == phase)) {
+          out.add(StageRef._(ch, face, k++, phase, 'c${ch.id}-$tag${_phaseTag[phase]}-${i++}', b.level, b));
+        }
       }
     }
   }
   return out;
 }();
 
-/// [chapterId] 유물이 캠페인 목록에서 차지하는 범위 [start, end).
-(int, int) chapterRange(int chapterId) {
-  final start = campaign.indexWhere((s) => s.chapter.id == chapterId);
-  final end = campaign.lastIndexWhere((s) => s.chapter.id == chapterId) + 1;
+/// [chapterId] 유물의 [face]가 캠페인 목록에서 차지하는 범위 [start, end). 없으면 (0, 0).
+(int, int) chapterRange(int chapterId, [Face face = Face.front]) {
+  final start = campaign.indexWhere((s) => s.chapter.id == chapterId && s.face == face);
+  if (start < 0) return (0, 0);
+  final end = campaign.lastIndexWhere((s) => s.chapter.id == chapterId && s.face == face) + 1;
   return (start, end);
 }
 
-/// 유물의 본편 판 위치들(순서대로)과 심화 해독 판 위치들.
-(List<int>, List<int>) chapterTracks(int chapterId) {
-  final (a, b) = chapterRange(chapterId);
+/// 유물·면의 본편 판 위치들(순서대로)과 심화 해독 판 위치들.
+(List<int>, List<int>) chapterTracks(int chapterId, [Face face = Face.front]) {
+  final (a, b) = chapterRange(chapterId, face);
   final main = <int>[], deep = <int>[];
   for (var i = a; i < b; i++) {
     (campaign[i].phase.isMain ? main : deep).add(i);
@@ -92,7 +104,7 @@ final List<StageRef> campaign = () {
   return (main, deep);
 }
 
-/// 다음 유물을 여는 데 필요한 클리어 수 (전체의 약 80%, 내림).
+/// 다음 유물(과 이 유물의 뒷면)을 여는 데 필요한 앞면 클리어 수 (앞면 전체의 약 80%, 내림).
 int unlockNeed(int chapterId) {
   final (a, b) = chapterRange(chapterId);
   return ((b - a) * unlockRatio).floor();
@@ -100,9 +112,9 @@ int unlockNeed(int chapterId) {
 
 /// 심화 해독 j번째가 갈라져 나오는 본편 판 위치. 그 판을 풀면 곁가지가 열린다.
 /// 본편을 따라 고르게 흩어 놓는다 (마지막 곁가지는 본편 끝).
-int deepAnchor(int chapterId, int j) {
-  final (main, deep) = chapterTracks(chapterId);
-  if (main.isEmpty) return -1;
+int deepAnchor(int chapterId, int j, [Face face = Face.front]) {
+  final (main, deep) = chapterTracks(chapterId, face);
+  if (main.isEmpty || deep.isEmpty) return -1;
   final pos = (main.length * (j + 1) / deep.length).round() - 1;
   return main[pos.clamp(0, main.length - 1).toInt()];
 }

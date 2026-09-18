@@ -52,6 +52,12 @@ def replay_ok(lv, r):
     for k in r['cutSet']: w.cut[k] = True
     for i in r['shellSet']:
         if not w.add_shell(i): return False
+    ls = r.get('launches', [])
+    for j in range(0, len(ls), 2):
+        w.now = 0.0
+        if not w.launch(ls[j], ls[j + 1]): return False
+        w.run()
+        if w.failed: return False
     for t in r['tapOrder']:
         w.now = 0.0
         if not w.tap(t): return False

@@ -10,7 +10,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
-enum GlowColor { gold, cyan, red, violet, silver }
+enum GlowColor { gold, cyan, red, violet, silver, mint }
 
 class GlowAtlas {
   static const int cell = 48;
@@ -23,6 +23,7 @@ class GlowAtlas {
     GlowColor.red: (Color(0xFFE0445A), Color(0xFFF08C96)),
     GlowColor.violet: (Color(0xFFA987F0), Color(0xFFCDB9FA)),
     GlowColor.silver: (Color(0xFFCFD6E4), Color(0xFFF4F7FC)),
+    GlowColor.mint: (Color(0xFFA9F1D5), Color(0xFFE6FFF5)),
   };
 
   /// 색 수만큼 칸이 있는 가로 아틀라스를 런타임에 굽는다. 앱 시작 시 한 번.

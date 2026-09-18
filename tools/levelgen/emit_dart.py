@@ -26,77 +26,94 @@ def orbits(r):
                 if t is not None: eorb[t] = k
             k += 1
     return norb, eorb
-TYPE = {'curse': 'RuneType.curse', 'shield': 'RuneType.shield', 'deflect': 'RuneType.deflect', 'warden': 'RuneType.warden'}
+TYPE = {'curse': 'RuneType.curse', 'shield': 'RuneType.shield', 'deflect': 'RuneType.deflect', 'warden': 'RuneType.warden', 'purifier': 'RuneType.purifier'}
 PHASE = {'learn': 'Phase.learn', 'mix': 'Phase.mix', 'deep': 'Phase.deep'}
 def node(n):
-    x, y, t, hp = n
+    x, y, t, hp = n[:4]
+    path = n[4] if len(n) > 4 else []
     extra = ''
     if t != 'seal': extra += f', type: {TYPE[t]}'
-    if hp != 1: extra += f', hp: {hp}'
+    if hp != 1 and t == 'seal': extra += f', hp: {hp}'
+    if path: extra += f', path: {list(path)}'
     return f'RuneNode({x!r}, {y!r}{extra})'
-def edge(e): return f'Edge({e[0]}, {e[1]}, directed: true)' if e[2] else f'Edge({e[0]}, {e[1]})'
-out = ["""// GENERATED: tools/levelgen/emit_dart.py 가 만든 파일. 손으로 고치지 말 것.
-// 대칭 문양 생성 → C 솔버로 최소 해·풀이 밀도 계산 → Python 엔진으로 재생 검증한 판들이다.
-// ignore_for_file: lines_longer_than_80_chars
-import '../core/level.dart';
+def edge(e):
+    extra = ''
+    if e[2]: extra += ', directed: true'
+    if len(e) > 3 and e[3]: extra += ', cursed: true'
+    return f'Edge({e[0]}, {e[1]}{extra})'
+def main():
+    out = ["""// GENERATED: tools/levelgen/emit_dart.py 가 만든 파일. 손으로 고치지 말 것.
+    // 대칭 문양 생성 → C 솔버로 최소 해·풀이 밀도 계산 → Python 엔진으로 재생 검증한 판들이다.
+    // ignore_for_file: lines_longer_than_80_chars
+    import '../core/level.dart';
 
-/// 미리 구운 캠페인 판 하나.
-class BakedStage {
-  final Phase phase;
-  final Level level;
+    /// 미리 구운 캠페인 판 하나.
+    class BakedStage {
+      final Phase phase;
+      final Level level;
 
-  /// 난이도 점수 (구간 안에서 오름차순) 와 풀이 밀도 (성공하는 조합의 비율. 낮을수록 생각이 필요).
-  final double score, density;
+      /// 난이도 점수 (구간 안에서 오름차순) 와 풀이 밀도 (성공하는 조합의 비율. 낮을수록 생각이 필요).
+      final double score, density;
 
-  /// 문양의 대칭군 (예: dihedral5 = 5각 거울 대칭, cyclic4 = 4회전).
-  final String pattern;
+      /// 문양의 대칭군 (예: dihedral5 = 5각 거울 대칭, cyclic4 = 4회전).
+      final String pattern;
 
-  /// 대칭 궤도 번호 (룬별·선별). 같은 번호끼리는 문양의 대칭으로 서로 겹치는 자리다.
-  final List<int> nodeOrbit, edgeOrbit;
+      /// 대칭 궤도 번호 (룬별·선별). 같은 번호끼리는 문양의 대칭으로 서로 겹치는 자리다.
+      final List<int> nodeOrbit, edgeOrbit;
 
-  /// 검증된 최소 해 (level.plan): 끊을 선, 보호막을 씌울 룬, 누를 룬 순서.
-  List<int> get cutSet => level.plan!.cuts;
-  List<int> get shellSet => level.plan!.shells;
-  List<int> get tapOrder => level.plan!.taps;
+      /// 검증된 최소 해 (level.plan): 끊을 선, 보호막을 씌울 룬, 누를 룬 순서.
+      List<int> get cutSet => level.plan!.cuts;
+      List<int> get shellSet => level.plan!.shells;
+      List<int> get tapOrder => level.plan!.taps;
 
-  const BakedStage({
-    required this.phase,
-    required this.level,
-    required this.score,
-    required this.density,
-    required this.pattern,
-    required this.nodeOrbit,
-    required this.edgeOrbit,
-  });
-}
+      const BakedStage({
+        required this.phase,
+        required this.level,
+        required this.score,
+        required this.density,
+        required this.pattern,
+        required this.nodeOrbit,
+        required this.edgeOrbit,
+      });
+    }
 
-const bakedStages = <int, List<BakedStage>>{"""]
-files = sorted(glob.glob('out/relic*.json'), key=lambda f: int(re.findall(r'\d+', f)[-1]))
-total = 0
-for f in files:
-    relic = int(re.findall(r'\d+', f)[-1])
-    out.append(f'  {relic}: [')
-    for r in json.load(open(f)):
-        total += 1
-        hint = []
-        if r['shellSet']: hint.append(f"shell: {r['shellSet'][0]}")
-        if r['cutSet']: hint.append(f"cut: {r['cutSet'][0]}")
-        hint.append(f"tap: {r['tapOrder'][0]}")
-        out.append('    BakedStage(')
-        out.append(f"      phase: {PHASE[r['tier']]}, score: {r['score']:.2f}, density: {r['dens']:.4f}, pattern: '{r['group']}',")
-        out.append('      level: Level(')
-        out.append(f"        nodes: [{', '.join(node(n) for n in r['nodes'])}],")
-        out.append(f"        edges: [{', '.join(edge(e) for e in r['edges'])}],")
-        out.append(f"        taps: {r['taps']}, cuts: {r['cuts']}, shells: {r['shells']}, hint: Hint({', '.join(hint)}),")
-        plan = ''
-        if r['cutSet']: plan += f"cuts: {r['cutSet']}, "
-        if r['shellSet']: plan += f"shells: {r['shellSet']}, "
-        out.append(f"        plan: Plan({plan}taps: {r['tapOrder']}),")
-        out.append('      ),')
-        norb, eorb = orbits(r)
-        out.append(f"      nodeOrbit: {norb}, edgeOrbit: {eorb},")
-        out.append('    ),')
-    out.append('  ],')
-out.append('};')
-open(sys.argv[1], 'w').write('\n'.join(out) + '\n')
-print('wrote', total, 'stages from', len(files), 'relics')
+    """]
+    total = 0
+    for name, pattern in (('bakedStages', 'out/relic*.json'), ('erodedStages', 'out/erode*.json')):
+        files = sorted(glob.glob(pattern), key=lambda f: int(re.findall(r'\d+', f)[-1]))
+        out.append(f'/// {"앞면(봉인)" if name == "bakedStages" else "뒷면(침식): 같은 문양에 붉은 선과 정화 룬을 얹은 판"}. 유물 id → 판 목록.')
+        out.append(f'const {name} = <int, List<BakedStage>>{{')
+        for f in files:
+            relic = int(re.findall(r'\d+', f)[-1])
+            out.append(f'  {relic}: [')
+            for r in json.load(open(f)):
+                total += 1
+                hint = []
+                if r.get('launches'): hint.append(f"launch: {r['launches'][0]}")
+                if r['shellSet']: hint.append(f"shell: {r['shellSet'][0]}")
+                if r['cutSet']: hint.append(f"cut: {r['cutSet'][0]}")
+                hint.append(f"tap: {r['tapOrder'][0]}")
+                out.append('    BakedStage(')
+                out.append(f"      phase: {PHASE[r['tier']]}, score: {r['score']:.2f}, density: {r['dens']:.4f}, pattern: '{r['group']}',")
+                out.append('      level: Level(')
+                out.append(f"        nodes: [{', '.join(node(n) for n in r['nodes'])}],")
+                out.append(f"        edges: [{', '.join(edge(e) for e in r['edges'])}],")
+                out.append(f"        taps: {r['taps']}, cuts: {r['cuts']}, shells: {r['shells']}, hint: Hint({', '.join(hint)}),")
+                plan = ''
+                if r['cutSet']: plan += f"cuts: {r['cutSet']}, "
+                if r['shellSet']: plan += f"shells: {r['shellSet']}, "
+                if r.get('launches'): plan += f"launches: {r['launches']}, "
+                out.append(f"        plan: Plan({plan}taps: {r['tapOrder']}),")
+                out.append('      ),')
+                norb, eorb = orbits(r)
+                out.append(f"      nodeOrbit: {norb}, edgeOrbit: {eorb},")
+                out.append('    ),')
+            out.append('  ],')
+        out.append('};')
+        out.append('')
+    open(sys.argv[1], 'w').write('\n'.join(out) + '\n')
+    print('wrote', total, 'stages')
+
+
+if __name__ == '__main__':
+    main()

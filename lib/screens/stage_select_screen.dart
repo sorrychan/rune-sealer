@@ -13,7 +13,7 @@ import '../app/routes.dart';
 import '../app/theme.dart';
 import '../core/level.dart';
 import '../game/game_controller.dart';
-import '../game/game_painter.dart' show ink;
+import '../game/game_painter.dart' show ink, red;
 import '../game/game_screen.dart';
 import '../game/sfx.dart';
 import '../levels/campaign.dart';
@@ -39,6 +39,15 @@ class _StageSelectScreenState extends State<StageSelectScreen> with SingleTicker
   late final AnimationController _pulse = AnimationController(vsync: this, duration: const Duration(milliseconds: 1500))..repeat(reverse: true);
   final ScrollController _scroll = ScrollController();
   bool _scrolled = false;
+  Face _face = Face.front;
+
+  void _setFace(Face f) {
+    if (f == _face) return;
+    setState(() {
+      _face = f;
+      _scrolled = false;
+    });
+  }
 
   @override
   void dispose() {
@@ -53,21 +62,26 @@ class _StageSelectScreenState extends State<StageSelectScreen> with SingleTicker
     final id = widget.chapterId;
     final chapter = chapters.firstWhere((c) => c.id == id);
     final index = chapters.indexOf(chapter);
-    final accent = accentOf(id);
-    final (a, b) = chapterRange(id);
-    final (main, deep) = chapterTracks(id);
+    final erode = _face == Face.erode;
+    final accent = erode ? Color.alphaBlend(red.withAlpha(110), accentOf(id)) : accentOf(id);
+    final (a, b) = chapterRange(id, _face);
+    final (main, deep) = chapterTracks(id, _face);
     return MenuScaffold(
       child: AnimatedBuilder(
         animation: store,
         builder: (context, _) {
-          final cleared = store.clearedIn(id);
+          final cleared = store.clearedIn(id, _face);
           final need = unlockNeed(id);
           final total = b - a;
-          final resume = store.resumeIndex(id);
+          final resume = store.resumeIndex(id, _face);
           final hasNext = index + 1 < chapters.length;
-          final status = cleared >= need
-              ? (hasNext ? '다음 유물이 열렸습니다' : '모든 봉인의 흐름을 읽었습니다')
-              : (hasNext ? '다음 유물까지 ${need - cleared}' : '해독 완료까지 ${need - cleared}');
+          final frontCleared = store.clearedIn(id);
+          final erodeOpen = store.chapterOpened(id);
+          final status = erode
+              ? (cleared >= total ? '침식을 모두 걷어냈습니다' : '침식 $cleared / $total')
+              : frontCleared >= need
+                  ? (hasNext ? '다음 유물과 뒷면이 열렸습니다' : '뒷면이 열렸습니다')
+                  : (hasNext ? '다음 유물까지 ${need - frontCleared}' : '해독 완료까지 ${need - frontCleared}');
           return Stack(
             children: [
               // 배경: 풀어야 할 유물. 진행할수록 밝아진다.
@@ -99,12 +113,29 @@ class _StageSelectScreenState extends State<StageSelectScreen> with SingleTicker
                     title: chapter.name,
                     onSettings: () => Navigator.of(context).push(fadeRoute(SettingsScreen(store: store))),
                   ),
-                  Text('봉인 $cleared / $total   ·   $status', style: TextStyle(fontSize: 13, color: ink.withAlpha(170), letterSpacing: 0.5)),
+                  Text(erode ? status : '봉인 $cleared / $total   ·   $status',
+                      style: TextStyle(fontSize: 13, color: ink.withAlpha(170), letterSpacing: 0.5)),
+                  const SizedBox(height: 8),
+                  // 앞면(봉인) / 뒷면(침식) 전환. 뒷면은 앞면을 해금 기준만큼 풀어야 열린다.
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      _FaceChip(label: '봉인', selected: !erode, enabled: true, accent: accentOf(id), onTap: () => _setFace(Face.front)),
+                      const SizedBox(width: 8),
+                      _FaceChip(
+                        label: erodeOpen ? '침식' : '침식 · ${(unlockRatio * 100).round()}% 후',
+                        selected: erode,
+                        enabled: erodeOpen,
+                        accent: Color.alphaBlend(red.withAlpha(110), accentOf(id)),
+                        onTap: erodeOpen ? () => _setFace(Face.erode) : Sfx.denied,
+                      ),
+                    ],
+                  ),
                   const SizedBox(height: 6),
                   Expanded(
                     child: LayoutBuilder(
                       builder: (context, box) {
-                        final layout = _CircuitLayout(box.maxWidth, main, deep, id);
+                        final layout = _CircuitLayout(box.maxWidth, main, deep, id, _face);
                         if (!_scrolled) {
                           _scrolled = true;
                           final target = layout.pos[resume];
@@ -192,6 +223,31 @@ class _StageSelectScreenState extends State<StageSelectScreen> with SingleTicker
 }
 
 /// 회로 위 각 판의 자리. 본편은 4칸씩 굽이치고, 심화 해독은 갈라져 나오는 본편 판의 대각선 아래에 둔다.
+/// 앞면·뒷면 전환 칩.
+class _FaceChip extends StatelessWidget {
+  final String label;
+  final bool selected, enabled;
+  final Color accent;
+  final VoidCallback onTap;
+  const _FaceChip({required this.label, required this.selected, required this.enabled, required this.accent, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: selected ? accent.withAlpha(46) : Colors.transparent,
+      shape: StadiumBorder(side: BorderSide(color: selected ? accent : ink.withAlpha(enabled ? 60 : 24))),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+          child: Text(label, style: TextStyle(fontSize: 12, letterSpacing: 1, color: selected ? accent : ink.withAlpha(enabled ? 170 : 70))),
+        ),
+      ),
+    );
+  }
+}
+
 class _CircuitLayout {
   final Map<int, Offset> pos = {};
   final List<int> main;
@@ -201,7 +257,7 @@ class _CircuitLayout {
   final Map<int, int> anchorOf = {};
   late final double height;
 
-  _CircuitLayout(double width, this.main, this.deep, int chapterId) {
+  _CircuitLayout(double width, this.main, this.deep, int chapterId, Face face) {
     final cw = width / _cols;
     for (var k = 0; k < main.length; k++) {
       final row = k ~/ _cols;
@@ -211,7 +267,7 @@ class _CircuitLayout {
     }
     final used = <String>{};
     for (var j = 0; j < deep.length; j++) {
-      final anchor = deepAnchor(chapterId, j);
+      final anchor = deepAnchor(chapterId, j, face);
       final ap = pos[anchor];
       if (ap == null) continue;
       anchorOf[deep[j]] = anchor;

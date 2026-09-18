@@ -73,5 +73,10 @@ class Sfx {
     _h(HapticFeedback.lightImpact);
   }
 
+  static void purify() {
+    tone(1319, 0.35, gain: 0.06);
+    _h(HapticFeedback.mediumImpact);
+  }
+
   static void ui() => tone(600, 0.05, gain: 0.03);
 }

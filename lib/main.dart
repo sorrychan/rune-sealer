@@ -39,6 +39,12 @@ class RuneSealApp extends StatelessWidget {
         scaffoldBackgroundColor: const Color(0xFF15111F),
         // 명조 계열을 쓰려면 pubspec에 폰트를 추가하고 여기 fontFamily를 지정
         useMaterial3: true,
+        // 터치 지점에서 퍼지는 Material 잉크 물결은 이 게임의 분위기와 맞지 않는다.
+        // 버튼·카드·유물·판은 누르는 동안 옅게 밝아졌다가 페이드로 돌아오는 것으로 대신한다.
+        splashFactory: NoSplash.splashFactory,
+        splashColor: Colors.transparent,
+        hoverColor: Colors.transparent,
+        highlightColor: const Color(0x14EFE4CF),
       ),
       home: store.titleSeen ? TitleScreen(controller: controller) : GameScreen(controller: controller, startIndex: coldStart, coldOpen: true),
     );

@@ -7,7 +7,8 @@ cd tools/levelgen
 gcc -O2 -o solver solver.c -lm      # -ffast-math 금지 (동시 도착 순서가 부동소수 비교에 달려 있다)
 python3 bake.py                     # 전 유물 (2코어에서 5~6분). python3 bake.py 2 처럼 유물 하나만도 가능 → out/relic{n}.json
 python3 show.py 1 2 3 4 5 6         # out/relic{n}.png 로 문양 미리 보기 (Pillow 필요)
-python3 emit_dart.py ../../lib/levels/campaign_data.dart
+python3 erode.py                    # 뒷면(침식): 앞면 문양에 붉은 선·정화 룬을 얹어 다시 푼다 → out/erode{n}.json
+python3 emit_dart.py ../../lib/levels/campaign_data.dart   # 앞면 + 뒷면을 한 파일로
 cd ../.. && flutter test            # 구운 풀이를 Dart 엔진으로 재생 검증
 ```
 
@@ -17,3 +18,6 @@ cd ../.. && flutter test            # 구운 풀이를 Dart 엔진으로 재생 
 - `rs.py` 규칙 엔진·솔버의 Python 포트 (`lib/core` 와 1:1). 엔진 규칙을 바꾸면 `rs.py`, `solver.c`, Dart 셋을 같이 바꾼다.
 - 난이도 점수 = 탭+끊기+보호막 + 0.8×(−log2 밀도) + 0.12×룬 수 + 0.5×특수 룬 수.
 - 설계 메모: 저주 룬은 규칙상 "닿는 선을 전부 끊는다" 외의 해법이 없어 그 자체로는 생각할 거리가 없다. 그래서 유물 II 이후의 판도 항상 봉인 고리를 섞어 "어디를 누를지"가 퍼즐이 되게 했다.
+- `erode.py` 뒷면(침식) 굽기. 앞면 판마다 선 궤도 1~2개를 붉은 선으로 바꾸고 봉인 룬 하나를 정화 룬(경로 2~4칸, 붉은 선 끝을 지남)으로 바꾼 뒤 다시 푼다. 앞면 풀이가 그대로 통하는 판, 정화 룬 없이 풀리는 판은 버린다. 그래서 유물마다 뒷면 판 수가 앞면보다 적다(굴절 유물 V는 절반쯤).
+- `cmp.py` C 솔버와 Python 솔버의 결과 비교 (규칙을 바꾼 뒤 반드시 돌릴 것).
+- 정화 룬 규칙(엔진 셋 공통): 누르면 `path`를 따라 걷는다. 걷는 중 `explodeNext`면 다음 룬에서, 아니면 끝에서 터진다. 터진 룬에 닿은 붉은 선은 보통 선이 되고, 닿은 저주·방패 저주는 고리 1겹의 봉인 룬이 된다(깨야 한다). 붉은 선은 힘이 닿으면 실패, 끊을 수 없다. 정화 룬 자체는 힘을 받지 않는다. 솔버는 출발을 준비 동작(끊기·보호막과 같은 층)으로 열거하고 탭보다 먼저 적용한다.
