@@ -6,7 +6,7 @@ library;
 
 import 'dart:async';
 
-import 'package:flutter/foundation.dart' show kDebugMode;
+import 'package:flutter/foundation.dart' show kDebugMode, debugPrint;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 
@@ -18,6 +18,9 @@ import 'rune_icons.dart';
 import 'sfx.dart';
 import '../app/routes.dart';
 import '../screens/title_screen.dart';
+
+/// 프레임 시간 기록 (진단용). 18ms를 넘긴 프레임을 빌드/래스터 시간과 그때의 상태와 함께 콘솔에 찍는다. 확인이 끝나면 false로.
+const logFrames = true;
 
 class GameScreen extends StatefulWidget {
   final GameController controller;
@@ -50,9 +53,32 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
 
   GameController get g => widget.controller;
 
+  // 프레임 진단
+  TimingsCallback? _timings;
+  PlayState? _loggedState;
+
+  void _onTimings(List<FrameTiming> list) {
+    if (!mounted) return;
+    for (final f in list) {
+      final total = f.totalSpan.inMicroseconds / 1000, build = f.buildDuration.inMicroseconds / 1000, raster = f.rasterDuration.inMicroseconds / 1000;
+      if (g.state != _loggedState) {
+        _loggedState = g.state;
+        debugPrint('[frame] ---- state=${g.state.name} level=${g.levelIdx} particles=${g.particles.count}');
+      }
+      if (total > 18) {
+        debugPrint('[frame] ${total.toStringAsFixed(1)}ms build=${build.toStringAsFixed(1)} raster=${raster.toStringAsFixed(1)} '
+            'state=${g.state.name} stateT=${g.stateT.toStringAsFixed(2)} winRing=${g.winRing.toStringAsFixed(2)} particles=${g.particles.count} fade=${g.levelFade.toStringAsFixed(2)}');
+      }
+    }
+  }
+
   @override
   void initState() {
     super.initState();
+    if (logFrames) {
+      _timings = _onTimings;
+      SchedulerBinding.instance.addTimingsCallback(_timings!);
+    }
     g.onColdOpenEnd = () {
       if (!mounted) return;
       Navigator.of(context).pushReplacement(fadeRoute(TitleScreen(controller: g)));
@@ -83,6 +109,7 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
     g.onStageLocked = null;
     g.cancelShellDrag();
     _hold?.cancel();
+    if (_timings != null) SchedulerBinding.instance.removeTimingsCallback(_timings!);
     _ticker.dispose();
     super.dispose();
   }
