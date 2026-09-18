@@ -79,8 +79,12 @@ def main():
 
     """]
     total = 0
-    for name, pattern in (('bakedStages', 'out/relic*.json'), ('erodedStages', 'out/erode*.json')):
-        files = sorted(glob.glob(pattern), key=lambda f: int(re.findall(r'\d+', f)[-1]))
+    # 앞면: relic{n}.json. 단, 정화 유물(7)의 앞면은 erode7.json 이고 7에는 뒷면이 없다.
+    front = sorted(glob.glob('out/relic[0-9].json') + glob.glob('out/relic[0-9][0-9].json'))
+    front = [f for f in front if not re.search(r'relic7\.json$', f)] + (['out/erode7.json'] if glob.glob('out/erode7.json') else [])
+    back = [f for f in sorted(glob.glob('out/erode[0-9].json') + glob.glob('out/erode[0-9][0-9].json')) if not f.endswith('erode7.json')]
+    for name, files in (('bakedStages', front), ('erodedStages', back)):
+        files = sorted(files, key=lambda f: int(re.findall(r'\d+', f)[-1]))
         out.append(f'/// {"앞면(봉인)" if name == "bakedStages" else "뒷면(침식): 같은 문양에 붉은 선과 정화 룬을 얹은 판"}. 유물 id → 판 목록.')
         out.append(f'const {name} = <int, List<BakedStage>>{{')
         for f in files:

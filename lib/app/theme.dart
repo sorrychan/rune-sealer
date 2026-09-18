@@ -20,6 +20,7 @@ const relicAccent = <Color>[
   Color(0xFF8FA37A), // 브론트의 방패: 녹청
   Color(0xFF7C8BE0), // 아스텔의 천구: 남색
   Color(0xFFCFD6E4), // 세라의 고치: 은백
+  Color(0xFFA9F1D5), // 루미아의 등불: 민트(정화)
 ];
 
 Color accentOf(int chapterId) => relicAccent[(chapterId - 1) % relicAccent.length];

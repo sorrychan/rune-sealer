@@ -1608,6 +1608,218 @@ const bakedStages = <int, List<BakedStage>>{
       nodeOrbit: [0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2], edgeOrbit: [0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2],
     ),
   ],
+  7: [
+    BakedStage(
+      phase: Phase.learn, score: 6.64, density: 0.0571, pattern: 'mirror1',
+      level: Level(
+        nodes: [RuneNode(0.388, 0.826, type: RuneType.purifier, path: [1, 4, 6, 2]), RuneNode(0.612, 0.826, hp: 2), RuneNode(0.5, 0.5), RuneNode(0.219, 0.626, hp: 2), RuneNode(0.781, 0.626, hp: 2), RuneNode(0.369, 0.291), RuneNode(0.631, 0.291)],
+        edges: [Edge(0, 1), Edge(2, 5), Edge(2, 6), Edge(0, 3, cursed: true), Edge(1, 4, cursed: true), Edge(2, 3), Edge(2, 4), Edge(3, 5), Edge(4, 6)],
+        taps: 2, cuts: 0, shells: 0, hint: Hint(launch: 0, tap: 1),
+        plan: Plan(launches: [0, 0], taps: [1, 2]),
+      ),
+      nodeOrbit: [0, 0, 1, 2, 2, 3, 3], edgeOrbit: [0, 1, 1, 2, 2, 3, 3, 4, 4],
+    ),
+    BakedStage(
+      phase: Phase.learn, score: 6.72, density: 0.1143, pattern: 'dihedral2',
+      level: Level(
+        nodes: [RuneNode(0.322, 0.5), RuneNode(0.678, 0.5), RuneNode(0.327, 0.855, type: RuneType.purifier, path: [0, 1, 3]), RuneNode(0.673, 0.855, hp: 2), RuneNode(0.673, 0.145, hp: 2), RuneNode(0.327, 0.145, hp: 2)],
+        edges: [Edge(2, 3), Edge(4, 5), Edge(0, 2), Edge(1, 3), Edge(1, 4), Edge(0, 5), Edge(0, 1, cursed: true)],
+        taps: 3, cuts: 0, shells: 0, hint: Hint(launch: 2, tap: 0),
+        plan: Plan(launches: [2, 0], taps: [0, 3, 4]),
+      ),
+      nodeOrbit: [0, 0, 1, 1, 1, 1], edgeOrbit: [0, 0, 1, 1, 1, 1, 2],
+    ),
+    BakedStage(
+      phase: Phase.learn, score: 6.85, density: 0.0476, pattern: 'mirror1',
+      level: Level(
+        nodes: [RuneNode(0.132, 0.495), RuneNode(0.868, 0.495), RuneNode(0.5, 0.387), RuneNode(0.72, 0.354, hp: 2), RuneNode(0.28, 0.354, hp: 2), RuneNode(0.734, 0.686, type: RuneType.purifier, path: [1, 3, 2]), RuneNode(0.266, 0.686)],
+        edges: [Edge(0, 4), Edge(1, 3), Edge(2, 3, cursed: true), Edge(2, 4, cursed: true), Edge(0, 6), Edge(1, 5), Edge(3, 5), Edge(4, 6)],
+        taps: 2, cuts: 0, shells: 0, hint: Hint(launch: 5, tap: 0),
+        plan: Plan(launches: [5, 2], taps: [0, 1]),
+      ),
+      nodeOrbit: [0, 0, 1, 2, 2, 3, 3], edgeOrbit: [0, 0, 1, 1, 2, 2, 3, 3],
+    ),
+    BakedStage(
+      phase: Phase.learn, score: 7.08, density: 0.0929, pattern: 'mirror1',
+      level: Level(
+        nodes: [RuneNode(0.233, 0.442), RuneNode(0.767, 0.442), RuneNode(0.5, 0.702, hp: 2), RuneNode(0.5, 0.147, hp: 2), RuneNode(0.5, 0.39, hp: 2), RuneNode(0.775, 0.239), RuneNode(0.225, 0.239, type: RuneType.purifier, path: [0, 4, 3, 5])],
+        edges: [Edge(0, 6), Edge(1, 5), Edge(3, 4, cursed: true), Edge(0, 4), Edge(1, 4), Edge(3, 5), Edge(3, 6), Edge(2, 4)],
+        taps: 3, cuts: 0, shells: 0, hint: Hint(launch: 6, tap: 0),
+        plan: Plan(launches: [6, 1], taps: [0, 1, 2]),
+      ),
+      nodeOrbit: [0, 0, 1, 2, 3, 4, 4], edgeOrbit: [0, 0, 1, 2, 2, 3, 3, 4],
+    ),
+    BakedStage(
+      phase: Phase.learn, score: 7.51, density: 0.0714, pattern: 'mirror1',
+      level: Level(
+        nodes: [RuneNode(0.631, 0.15, type: RuneType.purifier, path: [1, 5, 6]), RuneNode(0.369, 0.15, hp: 2), RuneNode(0.5, 0.5), RuneNode(0.5, 0.714, hp: 2), RuneNode(0.784, 0.35), RuneNode(0.216, 0.35), RuneNode(0.2, 0.686, hp: 2), RuneNode(0.8, 0.686, hp: 2)],
+        edges: [Edge(2, 3), Edge(0, 4, cursed: true), Edge(1, 5, cursed: true), Edge(0, 1), Edge(3, 6), Edge(3, 7), Edge(4, 7), Edge(5, 6), Edge(2, 6), Edge(2, 7)],
+        taps: 3, cuts: 0, shells: 0, hint: Hint(launch: 0, tap: 1),
+        plan: Plan(launches: [0, 0], taps: [1, 1, 2]),
+      ),
+      nodeOrbit: [0, 0, 1, 2, 3, 3, 4, 4], edgeOrbit: [0, 1, 1, 2, 3, 3, 4, 4, 5, 5],
+    ),
+    BakedStage(
+      phase: Phase.learn, score: 7.84, density: 0.0536, pattern: 'mirror1',
+      level: Level(
+        nodes: [RuneNode(0.5, 0.68), RuneNode(0.5, 0.139, hp: 2), RuneNode(0.681, 0.296, hp: 2), RuneNode(0.319, 0.296, hp: 2), RuneNode(0.229, 0.488), RuneNode(0.771, 0.488), RuneNode(0.788, 0.688, hp: 2), RuneNode(0.212, 0.688, type: RuneType.purifier, path: [4, 3, 1])],
+        edges: [Edge(4, 7), Edge(5, 6), Edge(2, 5), Edge(3, 4), Edge(1, 2, cursed: true), Edge(1, 3, cursed: true), Edge(0, 6), Edge(0, 7), Edge(0, 4), Edge(0, 5)],
+        taps: 3, cuts: 0, shells: 0, hint: Hint(launch: 7, tap: 0),
+        plan: Plan(launches: [7, 2], taps: [0, 1, 1]),
+      ),
+      nodeOrbit: [0, 1, 2, 2, 3, 3, 4, 4], edgeOrbit: [0, 0, 1, 1, 2, 2, 3, 3, 4, 4],
+    ),
+    BakedStage(
+      phase: Phase.learn, score: 8.12, density: 0.0899, pattern: 'dihedral3',
+      level: Level(
+        nodes: [RuneNode(0.5, 0.5, hp: 3), RuneNode(0.296, 0.618, hp: 2), RuneNode(0.704, 0.618, hp: 2), RuneNode(0.5, 0.264, hp: 2), RuneNode(0.241, 0.351), RuneNode(0.759, 0.351, type: RuneType.purifier, path: [3, 0]), RuneNode(0.5, 0.799)],
+        edges: [Edge(0, 1, cursed: true), Edge(0, 2, cursed: true), Edge(0, 3, cursed: true), Edge(1, 4), Edge(2, 5), Edge(3, 5), Edge(1, 6), Edge(2, 6), Edge(3, 4)],
+        taps: 4, cuts: 0, shells: 0, hint: Hint(launch: 5, tap: 0),
+        plan: Plan(launches: [5, 1], taps: [0, 0, 0, 1]),
+      ),
+      nodeOrbit: [0, 1, 1, 1, 2, 2, 2], edgeOrbit: [0, 0, 0, 1, 1, 1, 1, 1, 1],
+    ),
+    BakedStage(
+      phase: Phase.learn, score: 9.19, density: 0.0167, pattern: 'mirror1',
+      level: Level(
+        nodes: [RuneNode(0.61, 0.263), RuneNode(0.39, 0.263), RuneNode(0.795, 0.593), RuneNode(0.205, 0.593), RuneNode(0.5, 0.602), RuneNode(0.5, 0.879, hp: 3), RuneNode(0.844, 0.325), RuneNode(0.156, 0.325, type: RuneType.purifier, path: [3, 4, 2, 6])],
+        edges: [Edge(0, 1), Edge(0, 6, cursed: true), Edge(1, 7, cursed: true), Edge(2, 6), Edge(3, 7), Edge(4, 5), Edge(2, 4), Edge(3, 4)],
+        taps: 3, cuts: 0, shells: 0, hint: Hint(launch: 7, tap: 0),
+        plan: Plan(launches: [7, 3], taps: [0, 5, 5]),
+      ),
+      nodeOrbit: [0, 0, 1, 1, 2, 3, 4, 4], edgeOrbit: [0, 1, 1, 2, 2, 3, 4, 4],
+    ),
+    BakedStage(
+      phase: Phase.mix, score: 7.67, density: 0.0952, pattern: 'mirror1',
+      level: Level(
+        nodes: [RuneNode(0.771, 0.786, type: RuneType.curse), RuneNode(0.229, 0.786, hp: 2), RuneNode(0.614, 0.429), RuneNode(0.386, 0.429), RuneNode(0.256, 0.229, type: RuneType.purifier, path: [3, 2]), RuneNode(0.744, 0.229, hp: 2), RuneNode(0.5, 0.141, hp: 2), RuneNode(0.5, 0.601)],
+        edges: [Edge(2, 7), Edge(3, 7), Edge(2, 3, cursed: true), Edge(2, 5), Edge(3, 4), Edge(4, 6), Edge(5, 6), Edge(2, 6), Edge(3, 6), Edge(0, 7), Edge(1, 7)],
+        taps: 2, cuts: 1, shells: 0, hint: Hint(launch: 4, cut: 9, tap: 1),
+        plan: Plan(cuts: [9], launches: [4, 0], taps: [1, 1]),
+      ),
+      nodeOrbit: [0, 0, 1, 1, 2, 2, 3, 4], edgeOrbit: [0, 0, 1, 2, 2, 3, 3, 4, 4, 5, 5],
+    ),
+    BakedStage(
+      phase: Phase.mix, score: 10.28, density: 0.0291, pattern: 'dihedral2',
+      level: Level(
+        nodes: [RuneNode(0.321, 0.152, hp: 2), RuneNode(0.679, 0.152, type: RuneType.purifier, path: [5, 9, 2, 3]), RuneNode(0.679, 0.848, hp: 2), RuneNode(0.321, 0.848, hp: 2), RuneNode(0.247, 0.5, hp: 2), RuneNode(0.753, 0.5, hp: 2), RuneNode(0.845, 0.312, type: RuneType.curse), RuneNode(0.155, 0.312), RuneNode(0.155, 0.688), RuneNode(0.845, 0.688)],
+        edges: [Edge(4, 7), Edge(5, 6), Edge(5, 9), Edge(4, 8), Edge(0, 7), Edge(1, 6), Edge(2, 9), Edge(3, 8), Edge(0, 4), Edge(1, 5), Edge(2, 5), Edge(3, 4), Edge(0, 1, cursed: true), Edge(2, 3, cursed: true)],
+        taps: 3, cuts: 1, shells: 0, hint: Hint(launch: 1, cut: 1, tap: 0),
+        plan: Plan(cuts: [1], launches: [1, 2], taps: [0, 0, 2]),
+      ),
+      nodeOrbit: [0, 0, 0, 0, 1, 1, 2, 2, 2, 2], edgeOrbit: [0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3],
+    ),
+    BakedStage(
+      phase: Phase.mix, score: 10.55, density: 0.0208, pattern: 'mirror1',
+      level: Level(
+        nodes: [RuneNode(0.864, 0.347, type: RuneType.curse), RuneNode(0.136, 0.347, hp: 2), RuneNode(0.387, 0.666, hp: 2), RuneNode(0.613, 0.666, hp: 2), RuneNode(0.5, 0.368, hp: 2), RuneNode(0.14, 0.621), RuneNode(0.86, 0.621), RuneNode(0.5, 0.147, type: RuneType.purifier, path: [4, 2, 8]), RuneNode(0.5, 0.877)],
+        edges: [Edge(4, 7), Edge(2, 3), Edge(2, 8, cursed: true), Edge(3, 8, cursed: true), Edge(2, 5), Edge(3, 6), Edge(0, 6), Edge(1, 5), Edge(2, 4), Edge(3, 4)],
+        taps: 3, cuts: 1, shells: 0, hint: Hint(launch: 7, cut: 6, tap: 1),
+        plan: Plan(cuts: [6], launches: [7, 2], taps: [1, 1, 2]),
+      ),
+      nodeOrbit: [0, 0, 1, 1, 2, 3, 3, 4, 5], edgeOrbit: [0, 1, 2, 2, 3, 3, 4, 4, 5, 5],
+    ),
+    BakedStage(
+      phase: Phase.mix, score: 10.69, density: 0.0485, pattern: 'mirror1',
+      level: Level(
+        nodes: [RuneNode(0.166, 0.572), RuneNode(0.834, 0.572), RuneNode(0.209, 0.36, hp: 3), RuneNode(0.791, 0.36, type: RuneType.purifier, path: [7, 2]), RuneNode(0.365, 0.813), RuneNode(0.635, 0.813, type: RuneType.curse), RuneNode(0.5, 0.268), RuneNode(0.5, 0.5), RuneNode(0.311, 0.157), RuneNode(0.689, 0.157)],
+        edges: [Edge(0, 2), Edge(1, 3), Edge(6, 8), Edge(6, 9), Edge(2, 8), Edge(3, 9), Edge(6, 7), Edge(4, 5), Edge(0, 4), Edge(1, 5), Edge(2, 7, cursed: true), Edge(3, 7, cursed: true)],
+        taps: 3, cuts: 2, shells: 0, hint: Hint(launch: 3, cut: 7, tap: 0),
+        plan: Plan(cuts: [7, 9], launches: [3, 0], taps: [0, 1, 6]),
+      ),
+      nodeOrbit: [0, 0, 1, 1, 2, 2, 3, 4, 5, 5], edgeOrbit: [0, 0, 1, 1, 2, 2, 3, 4, 5, 5, 6, 6],
+    ),
+    BakedStage(
+      phase: Phase.mix, score: 11.76, density: 0.0081, pattern: 'dihedral3',
+      level: Level(
+        nodes: [RuneNode(0.76, 0.205), RuneNode(0.24, 0.205), RuneNode(0.625, 0.873, type: RuneType.curse), RuneNode(0.885, 0.422), RuneNode(0.115, 0.422), RuneNode(0.375, 0.873), RuneNode(0.5, 0.5), RuneNode(0.5, 0.704, type: RuneType.purifier, path: [6, 8]), RuneNode(0.323, 0.398, hp: 2), RuneNode(0.677, 0.398, hp: 2)],
+        edges: [Edge(6, 7, cursed: true), Edge(6, 8, cursed: true), Edge(6, 9, cursed: true), Edge(0, 9), Edge(1, 8), Edge(2, 7), Edge(3, 9), Edge(4, 8), Edge(5, 7), Edge(0, 3), Edge(1, 4), Edge(2, 5)],
+        taps: 3, cuts: 1, shells: 0, hint: Hint(launch: 7, cut: 11, tap: 0),
+        plan: Plan(cuts: [11], launches: [7, 0], taps: [0, 1, 5]),
+      ),
+      nodeOrbit: [0, 0, 0, 0, 0, 0, 1, 2, 2, 2], edgeOrbit: [0, 0, 0, 1, 1, 1, 1, 1, 1, 2, 2, 2],
+    ),
+    BakedStage(
+      phase: Phase.mix, score: 11.92, density: 0.0071, pattern: 'cyclic3',
+      level: Level(
+        nodes: [RuneNode(0.254, 0.311, type: RuneType.purifier, path: [6, 2]), RuneNode(0.786, 0.381), RuneNode(0.46, 0.807), RuneNode(0.474, 0.172, type: RuneType.curse), RuneNode(0.798, 0.641), RuneNode(0.229, 0.687), RuneNode(0.5, 0.5), RuneNode(0.107, 0.518, hp: 2), RuneNode(0.68, 0.151, hp: 2), RuneNode(0.712, 0.831, hp: 2)],
+        edges: [Edge(3, 8), Edge(4, 9), Edge(5, 7), Edge(0, 7), Edge(1, 8), Edge(2, 9), Edge(0, 3), Edge(1, 4), Edge(2, 5), Edge(0, 6, cursed: true), Edge(1, 6, cursed: true), Edge(2, 6, cursed: true)],
+        taps: 3, cuts: 1, shells: 0, hint: Hint(launch: 0, cut: 0, tap: 1),
+        plan: Plan(cuts: [0], launches: [0, 0], taps: [1, 7, 8]),
+      ),
+      nodeOrbit: [0, 0, 0, 1, 1, 1, 2, 3, 3, 3], edgeOrbit: [0, 0, 0, 1, 1, 1, 2, 2, 2, 3, 3, 3],
+    ),
+    BakedStage(
+      phase: Phase.mix, score: 12.33, density: 0.0095, pattern: 'dihedral2',
+      level: Level(
+        nodes: [RuneNode(0.352, 0.5, hp: 3), RuneNode(0.648, 0.5, hp: 3), RuneNode(0.735, 0.282), RuneNode(0.265, 0.282, type: RuneType.curse), RuneNode(0.265, 0.718), RuneNode(0.735, 0.718), RuneNode(0.5, 0.101, type: RuneType.purifier, path: [2, 1, 5]), RuneNode(0.5, 0.899)],
+        edges: [Edge(0, 3), Edge(1, 2), Edge(1, 5), Edge(0, 4), Edge(0, 1, cursed: true), Edge(2, 6), Edge(3, 6), Edge(4, 7), Edge(5, 7)],
+        taps: 4, cuts: 1, shells: 0, hint: Hint(launch: 6, cut: 0, tap: 0),
+        plan: Plan(cuts: [0], launches: [6, 1], taps: [0, 0, 0, 1]),
+      ),
+      nodeOrbit: [0, 0, 1, 1, 1, 1, 2, 2], edgeOrbit: [0, 0, 0, 0, 1, 2, 2, 2, 2],
+    ),
+    BakedStage(
+      phase: Phase.mix, score: 12.38, density: 0.0042, pattern: 'cyclic4',
+      level: Level(
+        nodes: [RuneNode(0.5, 0.5), RuneNode(0.226, 0.623, type: RuneType.curse), RuneNode(0.377, 0.226, hp: 2), RuneNode(0.774, 0.377, hp: 2), RuneNode(0.623, 0.774, hp: 2), RuneNode(0.707, 0.578), RuneNode(0.422, 0.707), RuneNode(0.293, 0.422, type: RuneType.purifier, path: [0, 5, 8, 2]), RuneNode(0.578, 0.293)],
+        edges: [Edge(1, 7), Edge(2, 8), Edge(3, 5), Edge(4, 6), Edge(0, 5), Edge(0, 6), Edge(0, 7), Edge(0, 8), Edge(5, 6, cursed: true), Edge(6, 7, cursed: true), Edge(7, 8, cursed: true), Edge(8, 5, cursed: true)],
+        taps: 4, cuts: 0, shells: 0, hint: Hint(launch: 7, tap: 0),
+        plan: Plan(launches: [7, 1], taps: [0, 2, 3, 4]),
+      ),
+      nodeOrbit: [0, 1, 1, 1, 1, 2, 2, 2, 2], edgeOrbit: [0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2],
+    ),
+    BakedStage(
+      phase: Phase.mix, score: 12.96, density: 0.0162, pattern: 'mirror1',
+      level: Level(
+        nodes: [RuneNode(0.213, 0.541, hp: 2), RuneNode(0.787, 0.541, hp: 2), RuneNode(0.834, 0.342, type: RuneType.curse), RuneNode(0.166, 0.342), RuneNode(0.5, 0.779), RuneNode(0.5, 0.5), RuneNode(0.245, 0.78), RuneNode(0.755, 0.78, type: RuneType.purifier, path: [4, 6, 0]), RuneNode(0.358, 0.138), RuneNode(0.642, 0.138)],
+        edges: [Edge(0, 3), Edge(1, 2), Edge(0, 6), Edge(1, 7), Edge(4, 6, cursed: true), Edge(4, 7, cursed: true), Edge(4, 5), Edge(2, 9), Edge(3, 8), Edge(8, 9)],
+        taps: 4, cuts: 2, shells: 0, hint: Hint(launch: 7, cut: 1, tap: 0),
+        plan: Plan(cuts: [1, 7], launches: [7, 0], taps: [0, 0, 1, 1]),
+      ),
+      nodeOrbit: [0, 0, 1, 1, 2, 3, 4, 4, 5, 5], edgeOrbit: [0, 0, 1, 1, 2, 2, 3, 4, 4, 5],
+    ),
+    BakedStage(
+      phase: Phase.mix, score: 13.17, density: 0.0070, pattern: 'cyclic3',
+      level: Level(
+        nodes: [RuneNode(0.494, 0.627), RuneNode(0.393, 0.431, type: RuneType.purifier, path: [2, 4]), RuneNode(0.613, 0.442), RuneNode(0.192, 0.247), RuneNode(0.873, 0.359), RuneNode(0.435, 0.894), RuneNode(0.571, 0.109, hp: 2), RuneNode(0.803, 0.757, type: RuneType.curse), RuneNode(0.126, 0.634, hp: 2), RuneNode(0.266, 0.78), RuneNode(0.375, 0.157), RuneNode(0.86, 0.563)],
+        edges: [Edge(6, 10), Edge(7, 11), Edge(8, 9), Edge(3, 10), Edge(4, 11), Edge(5, 9), Edge(0, 1, cursed: true), Edge(1, 2, cursed: true), Edge(2, 0, cursed: true), Edge(0, 5), Edge(1, 3), Edge(2, 4), Edge(0, 9), Edge(1, 10), Edge(2, 11)],
+        taps: 4, cuts: 1, shells: 0, hint: Hint(launch: 1, cut: 1, tap: 0),
+        plan: Plan(cuts: [1], launches: [1, 0], taps: [0, 3, 6, 8]),
+      ),
+      nodeOrbit: [0, 0, 0, 1, 1, 1, 2, 2, 2, 3, 3, 3], edgeOrbit: [0, 0, 0, 1, 1, 1, 2, 2, 2, 3, 3, 3, 4, 4, 4],
+    ),
+    BakedStage(
+      phase: Phase.deep, score: 11.81, density: 0.0068, pattern: 'mirror1',
+      level: Level(
+        nodes: [RuneNode(0.867, 0.523), RuneNode(0.133, 0.523), RuneNode(0.5, 0.5, hp: 2), RuneNode(0.711, 0.231, type: RuneType.curse), RuneNode(0.289, 0.231), RuneNode(0.267, 0.82, hp: 2), RuneNode(0.733, 0.82, type: RuneType.curse), RuneNode(0.5, 0.699), RuneNode(0.87, 0.331), RuneNode(0.13, 0.331), RuneNode(0.5, 0.227), RuneNode(0.295, 0.439), RuneNode(0.705, 0.439, type: RuneType.purifier, path: [2, 10, 4, 9])],
+        edges: [Edge(0, 12), Edge(1, 11), Edge(3, 8), Edge(4, 9), Edge(0, 8), Edge(1, 9), Edge(8, 12), Edge(9, 11), Edge(2, 7), Edge(3, 10), Edge(4, 10), Edge(2, 11), Edge(2, 12), Edge(5, 7), Edge(6, 7), Edge(2, 10, cursed: true)],
+        taps: 2, cuts: 1, shells: 0, hint: Hint(launch: 12, cut: 14, tap: 0),
+        plan: Plan(cuts: [14], launches: [12, 1], taps: [0, 5]),
+      ),
+      nodeOrbit: [0, 0, 1, 2, 2, 3, 3, 4, 5, 5, 6, 7, 7], edgeOrbit: [0, 0, 1, 1, 2, 2, 3, 3, 4, 5, 5, 6, 6, 7, 7, 8],
+    ),
+    BakedStage(
+      phase: Phase.deep, score: 13.39, density: 0.0110, pattern: 'mirror1',
+      level: Level(
+        nodes: [RuneNode(0.613, 0.408), RuneNode(0.387, 0.408), RuneNode(0.5, 0.224), RuneNode(0.885, 0.534, type: RuneType.curse), RuneNode(0.115, 0.534, type: RuneType.curse), RuneNode(0.825, 0.34, hp: 2), RuneNode(0.175, 0.34, hp: 2), RuneNode(0.76, 0.806, hp: 2), RuneNode(0.24, 0.806, type: RuneType.purifier, path: [9, 7, 12]), RuneNode(0.5, 0.859), RuneNode(0.299, 0.159), RuneNode(0.701, 0.159), RuneNode(0.618, 0.65), RuneNode(0.382, 0.65)],
+        edges: [Edge(3, 5), Edge(4, 6), Edge(7, 12), Edge(8, 13), Edge(2, 10), Edge(2, 11), Edge(0, 2), Edge(1, 2), Edge(0, 5), Edge(1, 6), Edge(0, 1), Edge(12, 13), Edge(9, 12), Edge(9, 13), Edge(0, 12), Edge(1, 13), Edge(7, 9, cursed: true), Edge(8, 9, cursed: true)],
+        taps: 3, cuts: 2, shells: 0, hint: Hint(launch: 8, cut: 0, tap: 0),
+        plan: Plan(cuts: [0, 1], launches: [8, 0], taps: [0, 5, 6]),
+      ),
+      nodeOrbit: [0, 0, 1, 2, 2, 3, 3, 4, 4, 5, 6, 6, 7, 7], edgeOrbit: [0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 6, 7, 7, 8, 8, 9, 9],
+    ),
+    BakedStage(
+      phase: Phase.deep, score: 15.63, density: 0.0089, pattern: 'mirror1',
+      level: Level(
+        nodes: [RuneNode(0.29, 0.177, type: RuneType.curse), RuneNode(0.71, 0.177), RuneNode(0.5, 0.227), RuneNode(0.374, 0.767, type: RuneType.curse), RuneNode(0.626, 0.767, hp: 2), RuneNode(0.5, 0.5, hp: 2), RuneNode(0.32, 0.546), RuneNode(0.68, 0.546), RuneNode(0.871, 0.612, hp: 2), RuneNode(0.129, 0.612, hp: 2), RuneNode(0.826, 0.318), RuneNode(0.174, 0.318), RuneNode(0.358, 0.365, type: RuneType.purifier, path: [2, 5, 7, 13]), RuneNode(0.642, 0.365, hp: 2)],
+        edges: [Edge(0, 11), Edge(1, 10), Edge(6, 12, cursed: true), Edge(7, 13, cursed: true), Edge(5, 6), Edge(5, 7), Edge(2, 12), Edge(2, 13), Edge(6, 9), Edge(7, 8), Edge(3, 6), Edge(4, 7), Edge(2, 5), Edge(8, 10), Edge(9, 11)],
+        taps: 5, cuts: 2, shells: 0, hint: Hint(launch: 12, cut: 0, tap: 1),
+        plan: Plan(cuts: [0, 10], launches: [12, 2], taps: [1, 2, 4, 4, 9]),
+      ),
+      nodeOrbit: [0, 0, 1, 2, 2, 3, 4, 4, 5, 5, 6, 6, 7, 7], edgeOrbit: [0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 7, 7],
+    ),
+  ],
 };
 
 /// 뒷면(침식): 같은 문양에 붉은 선과 정화 룬을 얹은 판. 유물 id → 판 목록.

@@ -76,11 +76,16 @@ class _StageSelectScreenState extends State<StageSelectScreen> with SingleTicker
           final resume = store.resumeIndex(id, _face);
           final hasNext = index + 1 < chapters.length;
           final frontCleared = store.clearedIn(id);
-          final erodeOpen = store.chapterOpened(id);
+          final hasErode = chapterRange(id, Face.erode).$2 > chapterRange(id, Face.erode).$1;
+          final erodeOpen = hasErode && store.faceUnlocked(id, Face.erode);
+          final prereqName = chapters.firstWhere((c) => c.id == erodePrereqChapters.first).name;
+          final erodeLabel = erodeOpen
+              ? '침식'
+              : (!store.chapterOpened(id) ? '침식 · ${(unlockRatio * 100).round()}% 후' : '침식 · $prereqName 후');
           final status = erode
               ? (cleared >= total ? '침식을 모두 걷어냈습니다' : '침식 $cleared / $total')
               : frontCleared >= need
-                  ? (hasNext ? '다음 유물과 뒷면이 열렸습니다' : '뒷면이 열렸습니다')
+                  ? (hasNext ? '다음 유물이 열렸습니다' : '모든 봉인의 흐름을 읽었습니다')
                   : (hasNext ? '다음 유물까지 ${need - frontCleared}' : '해독 완료까지 ${need - frontCleared}');
           return Stack(
             children: [
@@ -116,21 +121,22 @@ class _StageSelectScreenState extends State<StageSelectScreen> with SingleTicker
                   Text(erode ? status : '봉인 $cleared / $total   ·   $status',
                       style: TextStyle(fontSize: 13, color: ink.withAlpha(170), letterSpacing: 0.5)),
                   const SizedBox(height: 8),
-                  // 앞면(봉인) / 뒷면(침식) 전환. 뒷면은 앞면을 해금 기준만큼 풀어야 열린다.
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      _FaceChip(label: '봉인', selected: !erode, enabled: true, accent: accentOf(id), onTap: () => _setFace(Face.front)),
-                      const SizedBox(width: 8),
-                      _FaceChip(
-                        label: erodeOpen ? '침식' : '침식 · ${(unlockRatio * 100).round()}% 후',
-                        selected: erode,
-                        enabled: erodeOpen,
-                        accent: Color.alphaBlend(red.withAlpha(110), accentOf(id)),
-                        onTap: erodeOpen ? () => _setFace(Face.erode) : Sfx.denied,
-                      ),
-                    ],
-                  ),
+                  // 앞면(봉인) / 뒷면(침식) 전환. 뒷면은 앞면 80% + 정화 룬 유물 80%가 필요하다.
+                  if (hasErode)
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        _FaceChip(label: '봉인', selected: !erode, enabled: true, accent: accentOf(id), onTap: () => _setFace(Face.front)),
+                        const SizedBox(width: 8),
+                        _FaceChip(
+                          label: erodeLabel,
+                          selected: erode,
+                          enabled: erodeOpen,
+                          accent: Color.alphaBlend(red.withAlpha(110), accentOf(id)),
+                          onTap: erodeOpen ? () => _setFace(Face.erode) : Sfx.denied,
+                        ),
+                      ],
+                    ),
                   const SizedBox(height: 6),
                   Expanded(
                     child: LayoutBuilder(

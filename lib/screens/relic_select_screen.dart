@@ -142,7 +142,7 @@ class _RelicPage extends StatelessWidget {
                   ),
                   const SizedBox(height: 10),
                   Text(
-                    opened
+                    store.faceUnlocked(chapter.id, Face.erode) && chapterRange(chapter.id, Face.erode).$2 > chapterRange(chapter.id, Face.erode).$1
                         ? '봉인 $cleared / $total   ·   침식 ${store.clearedIn(chapter.id, Face.erode)} / ${chapterRange(chapter.id, Face.erode).$2 - chapterRange(chapter.id, Face.erode).$1}   ·   완벽 $perfect'
                         : '봉인 $cleared / $total   ·   완벽 $perfect',
                     style: TextStyle(fontSize: 13, color: ink.withAlpha(170), letterSpacing: 0.5),

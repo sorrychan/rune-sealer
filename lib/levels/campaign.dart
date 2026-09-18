@@ -31,13 +31,17 @@ const chapters = <ChapterDef>[
   ChapterDef(id: 4, name: '브론트의 방패', rule: '방패 저주', lessons: ['absorb']),
   ChapterDef(id: 5, name: '아스텔의 천구', rule: '굴절 룬', lessons: ['deflect']),
   ChapterDef(id: 6, name: '세라의 고치', rule: '수호 룬과 보호막', lessons: ['shell']),
+  ChapterDef(id: 7, name: '루미아의 등불', rule: '침식과 정화 룬', lessons: ['purify']),
 ];
+
+/// 뒷면(침식)에 쓰이는 개념을 처음 가르치는 유물. 이 유물들을 해금 기준만큼 풀어야 어느 유물의 뒷면이든 열린다.
+const erodePrereqChapters = [7];
 
 /// 다음 유물이 열리는 데 필요한 비율.
 const unlockRatio = 0.8;
 
 /// 유물의 앞면(봉인)과 뒷면(침식). 뒷면은 같은 문양에 붉은 선과 정화 룬을 얹어 다시 푸는 층이며,
-/// 앞면을 [unlockRatio]만큼 풀면 다음 유물과 함께 열린다.
+/// 앞면을 [unlockRatio]만큼 풀고 [erodePrereqChapters](정화 룬을 가르치는 유물)도 그만큼 풀면 열린다.
 enum Face { front, erode }
 
 /// 캠페인의 한 자리.
@@ -62,7 +66,7 @@ const _phaseTag = {Phase.learn: 'learn', Phase.mix: 'mix', Phase.deep: 'deep'};
 
 /// 전체 캠페인을 순서대로 편 목록: 모든 유물의 앞면이 먼저, 그 뒤에 모든 유물의 뒷면.
 /// 유물·면 안에서는 본편(도입 → 익히기 → 섞기)이 먼저, 심화 해독이 뒤에 온다.
-/// 뒷면의 도입(정화 룬 튜토리얼)은 첫 유물에만 있다.
+/// 뒷면에는 도입이 없다(정화 룬은 VII 유물 앞면에서 배운다). 뒷면 판이 없는 유물(VII)은 뒷면 자체가 없다.
 final List<StageRef> campaign = () {
   final out = <StageRef>[];
   for (final face in Face.values) {
@@ -70,7 +74,7 @@ final List<StageRef> campaign = () {
       var k = 0;
       var h = 0;
       final tag = face == Face.front ? '' : 'erode-';
-      final lessons = face == Face.front ? ch.lessons : (ch.id == chapters.first.id ? const ['purify'] : const <String>[]);
+      final lessons = face == Face.front ? ch.lessons : const <String>[];
       for (final hand in handLevels.where((l) => lessons.contains(l.lesson))) {
         out.add(StageRef._(ch, face, k++, Phase.intro, 'c${ch.id}-${tag}intro-${h++}', hand, null));
       }

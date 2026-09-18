@@ -36,6 +36,8 @@ RELIC = {
             deep=dict(specials=[SH, SH, C], hp2=.35, hp3=.08, dir=.25, maxTaps=5)),
     5: dict(learn=dict(specials=[DF], taps=(1, 3)), mix=dict(specials=[DF, CS], hp2=.25, dir=.2),
             deep=dict(specials=[DF, DF, CS], hp2=.3, dir=.2, maxTaps=5)),
+    # 7(정화)의 앞면은 여기서 만든 밑판(relic7.json)에 erode.py 가 붉은 선·정화 룬을 얹어 완성한다 (→ out/erode7.json 을 앞면으로 씀)
+    7: dict(learn=dict(hp2=.35, hp3=.04), mix=dict(specials=[C], hp2=.35, hp3=.06, minCuts=1), deep=dict(specials=[C, C], hp2=.35, hp3=.1, minCuts=1, maxTaps=5)),
     6: dict(learn=dict(specials=[WD, C], cutCap=0, shellCap=1, minShells=1, taps=(1, 3), n=(7, 9)),
             mix=dict(specials=[WD, C, CS], hp2=.25, cutCap=1, shellCap=2, minShells=1),
             deep=dict(specials=[WD, C, C, CS], hp2=.3, dir=.2, cutCap=1, shellCap=2, minShells=2, maxTaps=4, n=(13, 17))),

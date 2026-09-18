@@ -74,8 +74,12 @@ class ProgressStore extends ChangeNotifier {
   /// 이 유물이 다음 유물을 열 만큼 풀렸는가.
   bool chapterOpened(int chapterId) => clearedIn(chapterId) >= unlockNeed(chapterId);
 
-  /// 뒷면(침식) 해금: 그 유물의 앞면을 해금 기준만큼 풀었을 때.
-  bool faceUnlocked(int chapterId, Face face) => face == Face.front ? chapterUnlocked(chapterId) : chapterOpened(chapterId);
+  /// 뒷면에 쓰이는 개념(정화 룬)을 가르치는 유물들을 해금 기준만큼 풀었는가.
+  bool get erodeConceptsOpened => erodePrereqChapters.every((id) => chapterUnlocked(id) && chapterOpened(id));
+
+  /// 뒷면(침식) 해금: 그 유물의 앞면을 해금 기준만큼 풀었고, 개념 유물도 풀었을 때.
+  bool faceUnlocked(int chapterId, Face face) =>
+      face == Face.front ? chapterUnlocked(chapterId) : chapterOpened(chapterId) && erodeConceptsOpened;
 
   /// 판 해금. 본편: 유물·면의 첫 판이거나 바로 앞 본편 판을 풀었을 때.
   /// 심화 해독: 갈라져 나오는 본편 판([deepAnchor])을 풀었을 때.
