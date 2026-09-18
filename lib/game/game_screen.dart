@@ -20,7 +20,7 @@ import '../app/routes.dart';
 import '../screens/title_screen.dart';
 
 /// 프레임 시간 기록 (진단용). 18ms를 넘긴 프레임을 빌드/래스터 시간과 그때의 상태와 함께 콘솔에 찍는다. 확인이 끝나면 false로.
-const logFrames = true;
+const logFrames = false;
 
 class GameScreen extends StatefulWidget {
   final GameController controller;
