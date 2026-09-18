@@ -558,6 +558,16 @@ class GamePainter extends CustomPainter {
       dot.color = i < cur ? _a(gold, 0.7) : (i == cur ? ink : _a(Colors.white, 0.13));
       c.drawCircle(Offset(x0 + xs[i], gy), i == cur ? 3.5 : 2.5, dot);
     }
+    // 남은 시도: 오른쪽 위 작은 눈금. 마지막 하나는 붉게.
+    if (g.attemptsMax > 0) {
+      final tick = Paint()..strokeWidth = 2..strokeCap = StrokeCap.round;
+      for (var i = 0; i < g.attemptsMax; i++) {
+        final on = i < g.attemptsLeft;
+        final x = size.width - 18 - (g.attemptsMax - 1 - i) * 9.0;
+        tick.color = on ? (g.attemptsLeft == 1 ? red : _a(ink, 0.8)) : _a(ink, 0.18);
+        c.drawLine(Offset(x, gy - 5), Offset(x, gy + 5), tick);
+      }
+    }
     c.save();
     c.translate(x0 + acc + 6, gy);
     c.rotate(g.time * 0.6);

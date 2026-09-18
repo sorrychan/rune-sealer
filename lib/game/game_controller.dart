@@ -50,6 +50,12 @@ class GameController extends ChangeNotifier implements WorldFx {
   /// 본편의 마지막 판 또는 심화 해독 한 판을 풀었다 → 그 유물의 회로(스테이지 선택)로.
   void Function(int chapterId)? onChapterEnd;
 
+  /// 시도를 다 써서 판이 닫혔다 → 회로로 돌아가며 안내.
+  VoidCallback? onStageLocked;
+
+  /// 이 판의 남은 시도 (무제한이면 -1)와 최대 시도.
+  int attemptsLeft = -1, attemptsMax = 0;
+
   // ── 레이아웃 (픽셀) ──
   double width = 0, height = 0, boardSize = 0, ox = 0, oy = 0;
   double get runeRadius => math.max(20, boardSize * 0.06);
@@ -178,6 +184,9 @@ class GameController extends ChangeNotifier implements WorldFx {
     taps = maxTaps = level.taps;
     cuts = maxCuts = level.cuts;
     shells = maxShells = level.shells;
+    final st0 = stage;
+    attemptsMax = st0 == null ? 0 : ProgressStore.attemptsMax(st0);
+    attemptsLeft = st0 == null ? -1 : store.attemptsLeft(st0);
     shellDrag = null;
     _clearHint();
     _doneTaps.clear();
@@ -632,6 +641,12 @@ class GameController extends ChangeNotifier implements WorldFx {
     _lastFailed = true;
     _cleanRun = false;
     shellDrag = null;
+    // 시도 소모. 도입 판은 무제한, 데일리는 아직 기록하지 않는다.
+    final st = stage;
+    if (st != null && attemptsMax > 0) {
+      store.recordFail(st);
+      attemptsLeft = store.attemptsLeft(st);
+    }
     if (i >= 0) {
       vis[i].cursed = 1;
       final n = level.nodes[i];
@@ -718,6 +733,15 @@ class GameController extends ChangeNotifier implements WorldFx {
         winRing += dt;
         if (stateT > 1.7) _afterWin();
       } else if (state == PlayState.fail && stateT > 1.0) {
+        if (attemptsMax > 0 && attemptsLeft <= 0) {
+          // 시도를 다 썼다: 판이 잠시 닫히고 회로로 돌아간다
+          final cb = onStageLocked;
+          if (cb != null) {
+            _exited = true;
+            cb();
+            return;
+          }
+        }
         load(levelIdx);
       }
     }

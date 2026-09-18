@@ -13,7 +13,7 @@ import '../app/routes.dart';
 import '../app/theme.dart';
 import '../core/level.dart';
 import '../game/game_controller.dart';
-import '../game/game_painter.dart' show ink, red;
+import '../game/game_painter.dart' show ink, red, gold;
 import '../game/game_screen.dart';
 import '../game/sfx.dart';
 import '../levels/campaign.dart';
@@ -189,6 +189,7 @@ class _StageSelectScreenState extends State<StageSelectScreen> with SingleTicker
     final open = store.stageUnlocked(i);
     final cleared = store.isCleared(s);
     final perfect = store.isPerfect(s);
+    final lockedUntil = store.isLocked(s) ? store.lockedUntil(s) : null;
     // 터치 영역은 보이는 크기보다 넉넉하게
     const hit = 64.0;
     return Positioned(
@@ -199,12 +200,20 @@ class _StageSelectScreenState extends State<StageSelectScreen> with SingleTicker
       child: Semantics(
         button: true,
         enabled: open,
-        label: '${isDeep ? '심화 해독 ' : ''}$number번 판${cleared ? ', 완료' : ''}${perfect ? ', 완벽' : ''}${open ? '' : ', 잠김'}',
+        label: '${isDeep ? '심화 해독 ' : ''}$number번 판${cleared ? ', 완료' : ''}${perfect ? ', 완벽' : ''}${open ? '' : ', 잠김'}${lockedUntil != null ? ', 잠시 닫힘' : ''}',
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onTap: open
-              ? () => Navigator.of(context).push(fadeRoute(GameScreen(controller: widget.controller, startIndex: i)))
-              : Sfx.denied,
+          onTap: !open
+              ? Sfx.denied
+              : lockedUntil != null
+                  ? () => _showLocked(context, store, s, lockedUntil)
+                  : () async {
+                      final r = await Navigator.of(context).push(fadeRoute(GameScreen(controller: widget.controller, startIndex: i)));
+                      if (r == 'locked' && context.mounted) {
+                        final until = store.lockedUntil(s);
+                        if (until != null) _showLocked(context, store, s, until);
+                      }
+                    },
           child: Center(
             child: AnimatedBuilder(
               animation: _pulse,
@@ -217,7 +226,8 @@ class _StageSelectScreenState extends State<StageSelectScreen> with SingleTicker
                   cleared: cleared,
                   perfect: perfect,
                   pulse: current ? _pulse.value : -1,
-                  label: open ? '$number' : '',
+                  label: open ? (lockedUntil != null ? _remaining(lockedUntil) : '$number') : '',
+                  dim: lockedUntil != null,
                 ),
               ),
             ),
@@ -226,6 +236,29 @@ class _StageSelectScreenState extends State<StageSelectScreen> with SingleTicker
       ),
     );
   }
+}
+
+String _remaining(DateTime until) {
+  final s = until.difference(DateTime.now()).inSeconds.clamp(0, 359999);
+  return '${s ~/ 60}:${(s % 60).toString().padLeft(2, '0')}';
+}
+
+/// 시도를 다 써서 닫힌 판: 남은 시간과 "바로 열기"(토큰·광고 보상 자리, 지금은 무료).
+Future<void> _showLocked(BuildContext context, ProgressStore store, StageRef s, DateTime until) async {
+  final open = await showDialog<bool>(
+    context: context,
+    builder: (context) => AlertDialog(
+      backgroundColor: panel,
+      title: const Text('봉인이 저항합니다', style: TextStyle(fontSize: 18, color: ink)),
+      content: Text('시도를 다 썼습니다. ${_remaining(until)} 뒤에 다시 열립니다.\n그동안 다른 판은 풀 수 있습니다.',
+          style: TextStyle(fontSize: 14, height: 1.6, color: ink.withAlpha(200))),
+      actions: [
+        TextButton(onPressed: () => Navigator.of(context).pop(false), child: Text('기다리기', style: TextStyle(color: ink.withAlpha(200)))),
+        TextButton(onPressed: () => Navigator.of(context).pop(true), child: const Text('바로 열기', style: TextStyle(color: gold))),
+      ],
+    ),
+  );
+  if (open == true) store.unlockNow(s);
 }
 
 /// 회로 위 각 판의 자리. 본편은 4칸씩 굽이치고, 심화 해독은 갈라져 나오는 본편 판의 대각선 아래에 둔다.
@@ -357,7 +390,10 @@ class _NodePainter extends CustomPainter {
   /// 0~1이면 다음에 풀 자리의 맥박, 음수면 없음.
   final double pulse;
   final String label;
-  _NodePainter({required this.accent, required this.deep, required this.open, required this.cleared, required this.perfect, required this.pulse, required this.label});
+
+  /// 잠시 닫힌 판 (남은 시간이 label로 온다).
+  final bool dim;
+  _NodePainter({required this.accent, required this.deep, required this.open, required this.cleared, required this.perfect, required this.pulse, required this.label, this.dim = false});
 
   Path _shape(Offset c, double r) {
     if (!deep) return Path()..addOval(Rect.fromCircle(center: c, radius: r));
@@ -398,7 +434,9 @@ class _NodePainter extends CustomPainter {
           ..color = cleared ? accent : ink.withAlpha(open ? 120 : 34));
     if (label.isNotEmpty) {
       final tp = TextPainter(
-        text: TextSpan(text: label, style: TextStyle(fontSize: deep ? 13 : 16, fontWeight: FontWeight.w600, color: cleared ? accent : ink.withAlpha(220))),
+        text: TextSpan(
+            text: label,
+            style: TextStyle(fontSize: dim ? 11 : (deep ? 13 : 16), fontWeight: FontWeight.w600, color: dim ? red.withAlpha(220) : (cleared ? accent : ink.withAlpha(220)))),
         textDirection: TextDirection.ltr,
       )..layout();
       tp.paint(canvas, c - Offset(tp.width / 2, tp.height / 2));
@@ -420,5 +458,5 @@ class _NodePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _NodePainter old) =>
-      old.pulse != pulse || old.cleared != cleared || old.open != open || old.perfect != perfect || old.label != label || old.accent != accent;
+      old.pulse != pulse || old.cleared != cleared || old.open != open || old.perfect != perfect || old.label != label || old.accent != accent || old.dim != dim;
 }

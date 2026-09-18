@@ -1,11 +1,13 @@
 /// 설정. 어느 메뉴 화면에서든 열 수 있다.
 library;
 
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 
 import '../app/progress_store.dart';
 import '../app/theme.dart';
 import '../game/game_painter.dart' show ink, red;
+import '../levels/campaign.dart';
 
 class SettingsScreen extends StatelessWidget {
   final ProgressStore store;
@@ -32,7 +34,7 @@ class SettingsScreen extends StatelessWidget {
     return MenuScaffold(
       child: AnimatedBuilder(
         animation: store,
-        builder: (context, _) => Column(
+        builder: (context, _) => ListView(
           children: [
             const TopBar(title: '설정'),
             const SizedBox(height: 8),
@@ -54,8 +56,72 @@ class SettingsScreen extends StatelessWidget {
                 child: const Text('지우기'),
               ),
             ),
+            if (kDebugMode) ...[
+              const SizedBox(height: 28),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 24),
+                child: Text('개발자 (디버그 빌드에서만)', style: TextStyle(fontSize: 13, color: ink.withAlpha(150), letterSpacing: 2)),
+              ),
+              _Row(
+                label: '모든 유물·면·판 열기',
+                note: '해금 조건을 무시합니다. 클리어로 기록하지는 않습니다',
+                trailing: Switch(value: store.devUnlockAll, onChanged: store.setDevUnlockAll),
+              ),
+              for (final ch in chapters) _DevChapterRow(store: store, chapter: ch),
+              const SizedBox(height: 24),
+            ],
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// 유물 하나의 기록을 만들거나 지우는 개발자 줄: 앞면 80% / 앞면 전부 / 뒷면 전부 / 지우기.
+class _DevChapterRow extends StatelessWidget {
+  final ProgressStore store;
+  final ChapterDef chapter;
+  const _DevChapterRow({required this.store, required this.chapter});
+
+  @override
+  Widget build(BuildContext context) {
+    final id = chapter.id;
+    final (fa, fb) = chapterRange(id);
+    final (ea, eb) = chapterRange(id, Face.erode);
+    final hasErode = eb > ea;
+    ButtonStyle style = OutlinedButton.styleFrom(
+      foregroundColor: ink,
+      side: BorderSide(color: ink.withAlpha(70)),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      minimumSize: const Size(0, 30),
+      textStyle: const TextStyle(fontSize: 12),
+    );
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(24, 6, 24, 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('${chapter.name}  ·  앞면 ${store.clearedIn(id)}/${fb - fa}${hasErode ? '  뒷면 ${store.clearedIn(id, Face.erode)}/${eb - ea}' : ''}',
+              style: TextStyle(fontSize: 13, color: ink.withAlpha(200))),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              OutlinedButton(style: style, onPressed: () => store.devMarkCleared(id, Face.front, unlockNeed(id)), child: const Text('앞면 80%')),
+              OutlinedButton(style: style, onPressed: () => store.devMarkCleared(id, Face.front, fb - fa), child: const Text('앞면 전부')),
+              if (hasErode) OutlinedButton(style: style, onPressed: () => store.devMarkCleared(id, Face.erode, eb - ea), child: const Text('뒷면 전부')),
+              OutlinedButton(
+                style: style.copyWith(foregroundColor: WidgetStatePropertyAll(red.withAlpha(220))),
+                onPressed: () {
+                  store.devClearChapter(id, Face.front);
+                  if (hasErode) store.devClearChapter(id, Face.erode);
+                },
+                child: const Text('지우기'),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }
