@@ -10,6 +10,7 @@ import '../app/theme.dart';
 import '../game/game_controller.dart';
 import '../game/game_painter.dart' show ink;
 import '../levels/campaign.dart';
+import 'relic_painter.dart';
 import 'settings_screen.dart';
 import 'stage_select_screen.dart';
 
@@ -98,7 +99,7 @@ class _RelicPage extends StatelessWidget {
     final total = b - a;
     final cleared = store.clearedIn(chapter.id);
     final perfect = store.perfectIn(chapter.id);
-    final opened = store.isCleared(campaign[finaleIndex(chapter.id)]);
+    final opened = store.chapterOpened(chapter.id);
     final accent = accentOf(chapter.id);
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
@@ -119,14 +120,14 @@ class _RelicPage extends StatelessWidget {
                 const Spacer(),
                 AspectRatio(
                   aspectRatio: 1,
-                  child: CustomPaint(painter: _RelicPainter(accent: accent, open: open, opened: opened, progress: total == 0 ? 0 : cleared / total, sides: 3 + index % 6)),
+                  child: CustomPaint(painter: RelicPainter(accent: accent, open: open, opened: opened, progress: total == 0 ? 0 : cleared / total, sides: 3 + index % 6)),
                 ),
                 const Spacer(),
                 Text(open ? chapter.name : '봉인된 유물',
                     textAlign: TextAlign.center,
                     style: TextStyle(fontSize: 22, fontWeight: FontWeight.w600, color: ink.withAlpha(open ? 240 : 100), letterSpacing: 1)),
                 const SizedBox(height: 8),
-                Text(open ? chapter.rule : '앞 유물의 마지막 봉인을 풀면 열립니다',
+                Text(open ? chapter.rule : '앞 유물의 봉인을 ${(unlockRatio * 100).round()}% 풀면 열립니다',
                     textAlign: TextAlign.center, style: TextStyle(fontSize: 14, color: ink.withAlpha(open ? 160 : 90))),
                 const SizedBox(height: 22),
                 if (open) ...[
@@ -150,63 +151,4 @@ class _RelicPage extends StatelessWidget {
       ),
     );
   }
-}
-
-/// 유물 실루엣 자리. 챕터 테마 작업에서 유물별 그림으로 바꿀 곳.
-/// 지금은 다각형 틀 + 진행만큼 차오르는 바깥 고리로 대신한다.
-class _RelicPainter extends CustomPainter {
-  final Color accent;
-  final bool open, opened;
-  final double progress;
-  final int sides;
-  const _RelicPainter({required this.accent, required this.open, required this.opened, required this.progress, required this.sides});
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final c = size.center(Offset.zero);
-    final r = size.shortestSide * 0.36;
-    final a = open ? 1.0 : 0.3;
-    if (open) {
-      canvas.drawCircle(
-          c,
-          r * 1.25,
-          Paint()
-            ..color = accent.withAlpha(opened ? 70 : 36)
-            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 26));
-    }
-    final stroke = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2
-      ..strokeJoin = StrokeJoin.round
-      ..color = accent.withAlpha((255 * a).round());
-    Path poly(double rad, double rot) {
-      final p = Path();
-      for (var k = 0; k < sides; k++) {
-        final an = rot + k * 2 * math.pi / sides;
-        final pt = c + Offset(math.cos(an), math.sin(an)) * rad;
-        if (k == 0) {
-          p.moveTo(pt.dx, pt.dy);
-        } else {
-          p.lineTo(pt.dx, pt.dy);
-        }
-      }
-      return p..close();
-    }
-
-    canvas.drawPath(poly(r, -math.pi / 2), Paint()..color = const Color(0xFF15111F).withAlpha(open ? 255 : 120));
-    canvas.drawPath(poly(r, -math.pi / 2), stroke);
-    canvas.drawPath(poly(r * 0.55, math.pi / 2), stroke..strokeWidth = 1.4);
-    canvas.drawCircle(c, r * 0.12, Paint()..color = accent.withAlpha((255 * a * (opened ? 1 : 0.5)).round()));
-    // 바깥 고리: 바탕 + 진행
-    final ring = Rect.fromCircle(center: c, radius: r * 1.28);
-    canvas.drawArc(ring, 0, 2 * math.pi, false, stroke..color = ink.withAlpha(open ? 30 : 16)..strokeWidth = 2);
-    if (open && progress > 0) {
-      canvas.drawArc(ring, -math.pi / 2, 2 * math.pi * progress.clamp(0.0, 1.0).toDouble(), false,
-          stroke..color = accent..strokeWidth = 2.6..strokeCap = StrokeCap.round);
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _RelicPainter old) =>
-      old.accent != accent || old.open != open || old.opened != opened || old.progress != progress || old.sides != sides;
 }

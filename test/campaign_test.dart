@@ -1,13 +1,13 @@
-// 캠페인 구성·난이도 곡선 검증.
+// 캠페인 구성과 구운 판 검증.
 //   flutter test test/campaign_test.dart
 import 'package:flutter_test/flutter_test.dart';
-import 'package:rune_seal/core/generator.dart';
 import 'package:rune_seal/core/level.dart';
 import 'package:rune_seal/core/solver.dart';
+import 'package:rune_seal/core/world.dart';
 import 'package:rune_seal/levels/campaign.dart';
 import 'package:rune_seal/levels/hand_levels.dart';
 
-/// 챕터별로 그 시점까지 배운 특수 룬.
+/// 유물별로 그 시점까지 배운 특수 룬.
 const _allowed = <int, Set<RuneType>>{
   1: {},
   2: {RuneType.curse},
@@ -24,28 +24,58 @@ void main() {
     expect(campaign.map((s) => s.key).toSet().length, campaign.length);
     for (final s in campaign) {
       expect(s.level.isTutorial, s.phase == Phase.intro, reason: s.key);
+      expect(s.level.chapterId, s.chapter.id, reason: s.key);
     }
   });
 
-  test('챕터마다 구간 구성이 같다', () {
+  test('유물마다 심화 해독은 약 20%이고, 본편만 풀어도 다음 유물이 열린다', () {
     for (final ch in chapters) {
       final (a, b) = chapterRange(ch.id);
-      final list = [for (var i = a; i < b; i++) campaign[i]];
-      int count(Phase p) => list.where((s) => s.phase == p).length;
-      expect(count(Phase.learn), learnCount, reason: 'ch${ch.id}');
-      expect(count(Phase.mix), mixCount, reason: 'ch${ch.id}');
-      expect(count(Phase.finale), 1, reason: 'ch${ch.id}');
-      expect(count(Phase.trial), trialCount, reason: 'ch${ch.id}');
-      expect(campaign[finaleIndex(ch.id)].chapter.id, ch.id);
+      final (main, deep) = chapterTracks(ch.id);
+      expect(main.length + deep.length, b - a);
+      expect(deep, isNotEmpty, reason: 'ch${ch.id}');
+      final share = deep.length / (b - a);
+      expect(share, inInclusiveRange(0.15, 0.25), reason: 'ch${ch.id} deep share $share');
+      expect(unlockNeed(ch.id), lessThanOrEqualTo(main.length), reason: 'ch${ch.id} 본편만으로 해금 가능해야 한다');
+      for (var j = 0; j < deep.length; j++) {
+        expect(main.contains(deepAnchor(ch.id, j)), true, reason: 'ch${ch.id} deep $j anchor');
+      }
     }
   });
 
-  test('모든 판이 생성되고, 설정된 탭·끊기·보호막 안에서 풀린다', () {
+  test('구운 판의 풀이를 그대로 재생하면 풀린다', () {
     for (final s in campaign) {
+      final b = s.baked;
+      if (b == null) continue;
       final L = s.level;
-      expect(L.chapterId, s.chapter.id, reason: s.key);
-      expect(solveLevel(L, L.taps, L.cuts, 400000, L.shells), isNotNull, reason: '${s.key} unsolvable');
-      expect(L.shells > 0, L.nodes.any((o) => o.isWarden) && L.shells > 0, reason: '${s.key} shells without warden');
+      expect(b.tapOrder.length, L.taps, reason: s.key);
+      expect(b.cutSet.length, L.cuts, reason: s.key);
+      expect(b.shellSet.length, L.shells, reason: s.key);
+      final w = World(L);
+      for (final k in b.cutSet) {
+        w.cut[k] = true;
+      }
+      for (final i in b.shellSet) {
+        expect(w.addShell(i), true, reason: '${s.key} shell $i');
+      }
+      for (final t in b.tapOrder) {
+        w.now = 0;
+        expect(w.tap(t), true, reason: '${s.key} tap $t');
+        w.step(double.infinity);
+        expect(w.failed, false, reason: '${s.key} failed after tap $t');
+      }
+      expect(w.solved, true, reason: s.key);
+    }
+  });
+
+  test('작은 판은 Dart 솔버로도 같은 최소 해가 나온다', () {
+    for (final s in campaign) {
+      if (s.baked == null || s.level.nodes.length > 9) continue;
+      final L = s.level;
+      final r = solveLevel(L, L.taps, L.cuts, 3000000, L.shells);
+      expect(r, isNotNull, reason: s.key);
+      expect(r!.taps, L.taps, reason: '${s.key} taps');
+      expect(r.cuts + r.shells, L.cuts + L.shells, reason: '${s.key} prep');
     }
   });
 
@@ -59,35 +89,27 @@ void main() {
         expect(L.edges.any((ed) => ed.directed), false, reason: '${s.key} has directed edge');
       }
       if (s.chapter.id < 6) expect(L.shells, 0, reason: s.key);
+      if (L.shells > 0) expect(L.nodes.any((o) => o.isWarden), true, reason: '${s.key} shells without warden');
     }
   });
 
-  test('난이도는 구간 안에서 완만히 오르고, 새 챕터에서 한 단계 내려간다', () {
-    double? prevMixLast;
+  test('구간 안에서 난이도 점수는 오름차순이고, 심화 해독이 본편보다 어렵다', () {
     for (final ch in chapters) {
       final (a, b) = chapterRange(ch.id);
-      final list = [for (var i = a; i < b; i++) campaign[i]];
-      final main = list.where((s) => s.phase == Phase.learn || s.phase == Phase.mix || s.phase == Phase.finale).toList();
-      final d = main.map((s) => difficultyOf(s.level)).toList();
-      // ignore: avoid_print
-      print('ch${ch.id} ${ch.name}: ${d.map((v) => v.toStringAsFixed(2)).join(' ')}');
-      for (var i = 1; i < d.length; i++) {
-        expect(d[i] - d[i - 1], lessThanOrEqualTo(2.5), reason: 'ch${ch.id} jump at $i');
+      final list = [for (var i = a; i < b; i++) campaign[i]].where((s) => s.baked != null).toList();
+      for (final phase in [Phase.learn, Phase.mix, Phase.deep]) {
+        final d = list.where((s) => s.phase == phase).map((s) => s.baked!.score).toList();
+        for (var i = 1; i < d.length; i++) {
+          expect(d[i], greaterThanOrEqualTo(d[i - 1]), reason: 'ch${ch.id} ${phase.name} $i');
+        }
       }
-      expect(d.last, d.reduce((x, y) => x > y ? x : y), reason: 'ch${ch.id} finale is the peak');
-      if (prevMixLast != null) {
-        expect(d.first, lessThan(prevMixLast), reason: 'ch${ch.id} should start easier than the previous mix');
+      double avg(Phase p) {
+        final d = list.where((s) => s.phase == p).map((s) => s.baked!.score).toList();
+        return d.reduce((x, y) => x + y) / d.length;
       }
-      prevMixLast = d[d.length - 2];
-    }
-  });
 
-  test('캠페인 레벨은 실행할 때마다 같다', () {
-    final s = campaign.firstWhere((s) => s.key == 'c1-learn-2');
-    final spec = chapterSpecs(chapters[0]).firstWhere((e) => e.$1 == Phase.learn && e.$2 == 2).$3;
-    final again = generateFromSpec('c1-learn-2/0', spec);
-    expect(again, isNotNull);
-    expect(again!.nodes.length, s.level.nodes.length);
-    expect(again.taps, s.level.taps);
+      expect(avg(Phase.mix), greaterThan(avg(Phase.learn)), reason: 'ch${ch.id}');
+      expect(avg(Phase.deep), greaterThan(avg(Phase.mix)), reason: 'ch${ch.id}');
+    }
   });
 }

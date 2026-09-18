@@ -58,19 +58,26 @@ class ProgressStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// 유물 해금: 첫 유물은 항상, 그 뒤는 앞 유물의 마무리 판을 깨면 열린다.
+  /// 유물 해금: 첫 유물은 항상, 그 뒤는 앞 유물을 약 80% 풀면 열린다 (본편이든 심화 해독이든 상관없다).
   bool chapterUnlocked(int chapterId) {
     if (chapterId <= chapters.first.id) return true;
-    return isCleared(campaign[finaleIndex(chapterId - 1)]);
+    return clearedIn(chapterId - 1) >= unlockNeed(chapterId - 1);
   }
 
-  /// 판 해금: 유물이 열려 있고, 유물의 첫 판이거나 바로 앞 판을 깼을 때.
-  /// 시련은 마무리 판을 깨면 셋 다 열린다.
+  /// 이 유물이 다음 유물을 열 만큼 풀렸는가.
+  bool chapterOpened(int chapterId) => clearedIn(chapterId) >= unlockNeed(chapterId);
+
+  /// 판 해금. 본편: 유물의 첫 판이거나 바로 앞 본편 판을 풀었을 때.
+  /// 심화 해독: 갈라져 나오는 본편 판([deepAnchor])을 풀었을 때.
   bool stageUnlocked(int index) {
     final s = campaign[index];
     if (!chapterUnlocked(s.chapter.id)) return false;
     if (s.stageIndex == 0 || isCleared(s)) return true;
-    if (s.phase == Phase.trial) return isCleared(campaign[finaleIndex(s.chapter.id)]);
+    if (s.phase == Phase.deep) {
+      final (_, deep) = chapterTracks(s.chapter.id);
+      final anchor = deepAnchor(s.chapter.id, deep.indexOf(index));
+      return anchor >= 0 && isCleared(campaign[anchor]);
+    }
     return isCleared(campaign[index - 1]);
   }
 
@@ -92,17 +99,17 @@ class ProgressStore extends ChangeNotifier {
     return n;
   }
 
-  /// 유물에 들어갈 때 설 자리: 아직 안 깬 첫 판. 다 깼으면 첫 판.
+  /// 유물에서 다음에 풀 자리: 본편의 아직 안 푼 첫 판, 본편을 다 풀었으면 열린 심화 해독, 그것도 없으면 첫 판.
   int resumeIndex(int chapterId) {
-    final (a, b) = chapterRange(chapterId);
-    for (var i = a; i < b; i++) {
+    final (main, deep) = chapterTracks(chapterId);
+    for (final i in [...main, ...deep]) {
       if (!isCleared(campaign[i]) && stageUnlocked(i)) return i;
     }
-    return a;
+    return main.isEmpty ? chapterRange(chapterId).$1 : main.first;
   }
 
-  /// 모든 유물의 마무리 판을 깼는가 (데일리 개방 조건).
-  bool get campaignDone => isCleared(campaign[finaleIndex(chapters.last.id)]);
+  /// 마지막 유물까지 해금 기준만큼 풀었는가 (데일리 개방 조건).
+  bool get campaignDone => chapterUnlocked(chapters.last.id) && chapterOpened(chapters.last.id);
 
   void setLastStage(int index) {
     if (index == lastStage || index >= campaign.length) return;

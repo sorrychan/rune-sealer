@@ -46,7 +46,7 @@ class GameController extends ChangeNotifier implements WorldFx {
   /// 콜드 오픈(첫 실행의 '룬과 연쇄' 3판)이 끝났다 → 타이틀로.
   VoidCallback? onColdOpenEnd;
 
-  /// 유물의 마무리 판 또는 마지막 판을 깼다 → 그 유물의 스테이지 선택으로.
+  /// 본편의 마지막 판 또는 심화 해독 한 판을 풀었다 → 그 유물의 회로(스테이지 선택)로.
   void Function(int chapterId)? onChapterEnd;
 
   // ── 레이아웃 (픽셀) ──
@@ -219,8 +219,9 @@ class GameController extends ChangeNotifier implements WorldFx {
         return;
       }
     }
-    final lastOfChapter = next >= campaign.length || campaign[next].chapter.id != st.chapter.id;
-    if (st.phase == Phase.finale || lastOfChapter) {
+    // 심화 해독은 곁가지라 한 판 풀 때마다 회로로 돌아간다. 본편은 끝까지 이어 가다가 마지막 판에서 돌아간다.
+    final mainContinues = st.phase.isMain && next < campaign.length && campaign[next].chapter.id == st.chapter.id && campaign[next].phase.isMain;
+    if (!mainContinues) {
       final cb = onChapterEnd;
       if (cb != null) {
         _exited = true;
@@ -228,7 +229,7 @@ class GameController extends ChangeNotifier implements WorldFx {
         return;
       }
     }
-    load(next < campaign.length ? next : levelIdx);
+    load(next);
   }
 
   void showHelp() => openCard(mechanicsOf(level), markSeen: false);

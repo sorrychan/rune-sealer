@@ -62,7 +62,7 @@ class World:
         s.broken = [False] * len(n)
         s.sh = [o.shield if o.type == SHIELD else 1 if o.type == DEFLECT else 0 for o in n]
         s.cut = [False] * len(level.edges)
-        s.len = [math.sqrt((n[e.a].x - n[e.b].x) ** 2 + (n[e.a].y - n[e.b].y) ** 2) for e in level.edges]
+        s.len = [math.sqrt((n[e.a].x - n[e.b].x) * (n[e.a].x - n[e.b].x) + (n[e.a].y - n[e.b].y) * (n[e.a].y - n[e.b].y)) for e in level.edges]
         s.inc = [[] for _ in n]
         for k, e in enumerate(level.edges):
             s.inc[e.a].append(k); s.inc[e.b].append(k)

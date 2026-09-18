@@ -434,16 +434,16 @@ class GamePainter extends CustomPainter {
 
   // ── HUD: 진행 점 · 남은 탭 · 남은 끊기 ──
   void _hud(Canvas c, Size size) {
-    // 현재 챕터의 판만 점으로 보여준다. 구간(도입·익히기·섞기·마무리)이 바뀌는 곳에서 간격을 띄운다.
+    // 지금 있는 줄기(본편 또는 심화 해독)의 판만 점으로 보여준다. 구간이 바뀌는 곳에서 간격을 띄운다.
     final st = g.stage ?? campaign.last;
-    final (first, end) = chapterRange(st.chapter.id);
-    final total = end - first;
-    final cur = g.levelIdx - first;
+    final track = _trackOf(st);
+    final total = track.length;
+    final cur = g.stage == null ? total : track.indexOf(g.levelIdx);
     final gy = math.max(24.0, g.oy * 0.2);
     final xs = <double>[];
     var acc = 0.0;
     for (var i = 0; i < total; i++) {
-      if (i > 0 && campaign[first + i].phase != campaign[first + i - 1].phase) acc += 7;
+      if (i > 0 && campaign[track[i]].phase != campaign[track[i - 1]].phase) acc += 7;
       xs.add(acc);
       acc += 10;
     }
@@ -452,7 +452,7 @@ class GamePainter extends CustomPainter {
       ..strokeWidth = 1
       ..color = _a(gold, 0.25);
     for (var i = 1; i < total; i++) {
-      if (campaign[first + i].phase == campaign[first + i - 1].phase) {
+      if (campaign[track[i]].phase == campaign[track[i - 1]].phase) {
         c.drawLine(Offset(x0 + xs[i - 1], gy), Offset(x0 + xs[i], gy), line);
       }
     }
@@ -502,6 +502,14 @@ class GamePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant GamePainter old) => true;
+
+  static final Map<String, List<int>> _trackCache = {};
+
+  /// [st]가 속한 줄기의 캠페인 위치 목록 (프레임마다 다시 만들지 않게 캐시).
+  static List<int> _trackOf(StageRef st) => _trackCache.putIfAbsent('${st.chapter.id}/${st.phase.isMain}', () {
+        final (main, deep) = chapterTracks(st.chapter.id);
+        return st.phase.isMain ? main : deep;
+      });
 
   /// 남은 보호막 껍데기 (은백 작은 고리). 탭·끊기 줄 아래.
   void _hudShells(Canvas c, Size size, double y) {

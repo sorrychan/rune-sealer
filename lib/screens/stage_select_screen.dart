@@ -1,5 +1,10 @@
-/// 스테이지 선택. 유물 안의 판을 구간별로 묶어 격자로 보여준다.
+/// 스테이지 선택. 풀어야 할 유물을 배경에 두고, 회로를 따라가며 봉인을 푸는 모습으로 진행도를 보여준다.
+///
+/// 줄기(본편)는 위에서 아래로 굽이치는 회로이고, 심화 해독은 줄기에서 갈라져 나온 마름모 곁가지다.
+/// 푼 구간은 유물 색으로 빛나고, 다음에 풀 자리는 맥박처럼 뛴다.
 library;
+
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
@@ -12,67 +17,125 @@ import '../game/game_painter.dart' show ink;
 import '../game/game_screen.dart';
 import '../game/sfx.dart';
 import '../levels/campaign.dart';
+import 'relic_painter.dart';
 import 'settings_screen.dart';
 
-const _phaseLabel = {
-  Phase.intro: '도입',
-  Phase.learn: '익히기',
-  Phase.mix: '섞기',
-  Phase.finale: '마무리',
-  Phase.trial: '시련 · 선택',
-};
+const _cols = 4;
+const _rowH = 96.0;
+const _topPad = 36.0;
+const _mainSize = 52.0;
+const _deepSize = 42.0;
 
-class StageSelectScreen extends StatelessWidget {
+class StageSelectScreen extends StatefulWidget {
   final GameController controller;
   final int chapterId;
   const StageSelectScreen({super.key, required this.controller, required this.chapterId});
 
   @override
+  State<StageSelectScreen> createState() => _StageSelectScreenState();
+}
+
+class _StageSelectScreenState extends State<StageSelectScreen> with SingleTickerProviderStateMixin {
+  late final AnimationController _pulse = AnimationController(vsync: this, duration: const Duration(milliseconds: 1500))..repeat(reverse: true);
+  final ScrollController _scroll = ScrollController();
+  bool _scrolled = false;
+
+  @override
+  void dispose() {
+    _pulse.dispose();
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final store = controller.store;
-    final chapter = chapters.firstWhere((c) => c.id == chapterId);
-    final accent = accentOf(chapterId);
-    final (a, b) = chapterRange(chapterId);
+    final store = widget.controller.store;
+    final id = widget.chapterId;
+    final chapter = chapters.firstWhere((c) => c.id == id);
+    final index = chapters.indexOf(chapter);
+    final accent = accentOf(id);
+    final (a, b) = chapterRange(id);
+    final (main, deep) = chapterTracks(id);
     return MenuScaffold(
       child: AnimatedBuilder(
         animation: store,
         builder: (context, _) {
-          final resume = store.resumeIndex(chapterId);
-          return Column(
+          final cleared = store.clearedIn(id);
+          final need = unlockNeed(id);
+          final total = b - a;
+          final resume = store.resumeIndex(id);
+          final hasNext = index + 1 < chapters.length;
+          final status = cleared >= need
+              ? (hasNext ? '다음 유물이 열렸습니다' : '모든 봉인의 흐름을 읽었습니다')
+              : (hasNext ? '다음 유물까지 ${need - cleared}' : '해독 완료까지 ${need - cleared}');
+          return Stack(
             children: [
-              TopBar(
-                title: chapter.name,
-                onSettings: () => Navigator.of(context).push(fadeRoute(SettingsScreen(store: store))),
-              ),
-              Expanded(
-                child: ListView(
-                  padding: const EdgeInsets.fromLTRB(24, 8, 24, 32),
-                  children: [
-                    for (final phase in Phase.values)
-                      if ([for (var i = a; i < b; i++) i].any((i) => campaign[i].phase == phase)) ...[
-                        Padding(
-                          padding: const EdgeInsets.only(top: 18, bottom: 12),
-                          child: Text(_phaseLabel[phase] ?? '', style: TextStyle(fontSize: 13, color: ink.withAlpha(150), letterSpacing: 2)),
+              // 배경: 풀어야 할 유물. 진행할수록 밝아진다.
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: Center(
+                    child: FractionallySizedBox(
+                      widthFactor: 0.95,
+                      child: AspectRatio(
+                        aspectRatio: 1,
+                        child: CustomPaint(
+                          painter: RelicPainter(
+                            accent: accent,
+                            open: true,
+                            opened: cleared >= need,
+                            progress: total == 0 ? 0 : cleared / total,
+                            sides: 3 + index % 6,
+                            dim: 0.22 + 0.33 * (total == 0 ? 0 : cleared / total),
+                          ),
                         ),
-                        Wrap(
-                          spacing: 12,
-                          runSpacing: 12,
-                          children: [
-                            for (var i = a; i < b; i++)
-                              if (campaign[i].phase == phase)
-                                _StageTile(
-                                  number: i - a + 1,
-                                  accent: accent,
-                                  store: store,
-                                  index: i,
-                                  current: i == resume,
-                                  onTap: () => Navigator.of(context).push(fadeRoute(GameScreen(controller: controller, startIndex: i))),
-                                ),
-                          ],
-                        ),
-                      ],
-                  ],
+                      ),
+                    ),
+                  ),
                 ),
+              ),
+              Column(
+                children: [
+                  TopBar(
+                    title: chapter.name,
+                    onSettings: () => Navigator.of(context).push(fadeRoute(SettingsScreen(store: store))),
+                  ),
+                  Text('봉인 $cleared / $total   ·   $status', style: TextStyle(fontSize: 13, color: ink.withAlpha(170), letterSpacing: 0.5)),
+                  const SizedBox(height: 6),
+                  Expanded(
+                    child: LayoutBuilder(
+                      builder: (context, box) {
+                        final layout = _CircuitLayout(box.maxWidth, main, deep, id);
+                        if (!_scrolled) {
+                          _scrolled = true;
+                          final target = layout.pos[resume];
+                          if (target != null) {
+                            WidgetsBinding.instance.addPostFrameCallback((_) {
+                              if (!_scroll.hasClients) return;
+                              final y = (target.dy - box.maxHeight / 2).clamp(0.0, _scroll.position.maxScrollExtent).toDouble();
+                              _scroll.jumpTo(y);
+                            });
+                          }
+                        }
+                        return SingleChildScrollView(
+                          controller: _scroll,
+                          child: SizedBox(
+                            width: box.maxWidth,
+                            height: math.max(layout.height, box.maxHeight),
+                            child: Stack(
+                              children: [
+                                Positioned.fill(
+                                  child: CustomPaint(painter: _TracePainter(layout: layout, store: store, accent: accent)),
+                                ),
+                                for (final i in [...main, ...deep])
+                                  _node(context, store, layout, i, i - a + 1, accent, i == resume),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                ],
               ),
             ],
           );
@@ -80,56 +143,220 @@ class StageSelectScreen extends StatelessWidget {
       ),
     );
   }
-}
 
-class _StageTile extends StatelessWidget {
-  final int number;
-  final Color accent;
-  final ProgressStore store;
-  final int index;
-  final bool current;
-  final VoidCallback onTap;
-  const _StageTile({required this.number, required this.accent, required this.store, required this.index, required this.current, required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    final s = campaign[index];
-    final open = store.stageUnlocked(index);
+  Widget _node(BuildContext context, ProgressStore store, _CircuitLayout layout, int i, int number, Color accent, bool current) {
+    final s = campaign[i];
+    final p = layout.pos[i]!;
+    final isDeep = !s.phase.isMain;
+    final size = isDeep ? _deepSize : _mainSize;
+    final open = store.stageUnlocked(i);
     final cleared = store.isCleared(s);
     final perfect = store.isPerfect(s);
-    final finale = s.phase == Phase.finale;
-    return Semantics(
-      button: true,
-      enabled: open,
-      label: '$number번 판${cleared ? ', 완료' : ''}${perfect ? ', 완벽' : ''}${open ? '' : ', 잠김'}',
-      child: Material(
-        color: cleared ? accent.withAlpha(38) : panel.withAlpha(open ? 255 : 110),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(finale ? 28 : 8),
-          side: BorderSide(
-            color: current ? accent : (cleared ? accent.withAlpha(120) : ink.withAlpha(open ? 60 : 20)),
-            width: current ? 1.8 : 1,
-          ),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: open ? onTap : Sfx.denied,
-          child: SizedBox(
-            width: 56,
-            height: 56,
-            child: Stack(
-              alignment: Alignment.center,
-              children: [
-                if (open)
-                  Text('$number', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: (cleared ? accent : ink).withAlpha(cleared ? 255 : 220)))
-                else
-                  Icon(Icons.lock_outline_rounded, size: 18, color: ink.withAlpha(70)),
-                if (perfect) Positioned(top: 5, right: 6, child: Icon(Icons.auto_awesome_rounded, size: 11, color: accent)),
-              ],
+    // 터치 영역은 보이는 크기보다 넉넉하게
+    const hit = 64.0;
+    return Positioned(
+      left: p.dx - hit / 2,
+      top: p.dy - hit / 2,
+      width: hit,
+      height: hit,
+      child: Semantics(
+        button: true,
+        enabled: open,
+        label: '${isDeep ? '심화 해독 ' : ''}$number번 판${cleared ? ', 완료' : ''}${perfect ? ', 완벽' : ''}${open ? '' : ', 잠김'}',
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: open
+              ? () => Navigator.of(context).push(fadeRoute(GameScreen(controller: widget.controller, startIndex: i)))
+              : Sfx.denied,
+          child: Center(
+            child: AnimatedBuilder(
+              animation: _pulse,
+              builder: (context, _) => CustomPaint(
+                size: Size.square(size),
+                painter: _NodePainter(
+                  accent: accent,
+                  deep: isDeep,
+                  open: open,
+                  cleared: cleared,
+                  perfect: perfect,
+                  pulse: current ? _pulse.value : -1,
+                  label: open ? '$number' : '',
+                ),
+              ),
             ),
           ),
         ),
       ),
     );
   }
+}
+
+/// 회로 위 각 판의 자리. 본편은 4칸씩 굽이치고, 심화 해독은 갈라져 나오는 본편 판의 대각선 아래에 둔다.
+class _CircuitLayout {
+  final Map<int, Offset> pos = {};
+  final List<int> main;
+  final List<int> deep;
+
+  /// 심화 해독 판 → 갈라져 나온 본편 판.
+  final Map<int, int> anchorOf = {};
+  late final double height;
+
+  _CircuitLayout(double width, this.main, this.deep, int chapterId) {
+    final cw = width / _cols;
+    for (var k = 0; k < main.length; k++) {
+      final row = k ~/ _cols;
+      final c = k % _cols;
+      final col = row.isEven ? c : _cols - 1 - c;
+      pos[main[k]] = Offset((col + 0.5) * cw, _topPad + row * _rowH);
+    }
+    final used = <String>{};
+    for (var j = 0; j < deep.length; j++) {
+      final anchor = deepAnchor(chapterId, j);
+      final ap = pos[anchor];
+      if (ap == null) continue;
+      anchorOf[deep[j]] = anchor;
+      // 화면 가운데 쪽으로 반 칸, 아래로 반 줄. 자리가 겹치면 반대쪽으로.
+      var dir = ap.dx < width / 2 ? 1.0 : -1.0;
+      var p = Offset(ap.dx + dir * cw / 2, ap.dy + _rowH / 2);
+      if (!used.add('${p.dx.round()}/${p.dy.round()}')) {
+        dir = -dir;
+        p = Offset((ap.dx + dir * cw / 2).clamp(cw * 0.3, width - cw * 0.3).toDouble(), ap.dy + _rowH / 2);
+        used.add('${p.dx.round()}/${p.dy.round()}');
+      }
+      pos[deep[j]] = p;
+    }
+    final rows = (main.length + _cols - 1) ~/ _cols;
+    height = _topPad + rows * _rowH + 40;
+  }
+}
+
+/// 회로 선. 직각으로 꺾이는 줄기와 45° 곁가지, 중간중간의 납땜 점.
+class _TracePainter extends CustomPainter {
+  final _CircuitLayout layout;
+  final ProgressStore store;
+  final Color accent;
+  _TracePainter({required this.layout, required this.store, required this.accent}) : super(repaint: store);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final dimLine = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round
+      ..color = ink.withAlpha(34);
+    final litGlow = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 7
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round
+      ..color = accent.withAlpha(46)
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5);
+    final lit = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.4
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round
+      ..color = accent.withAlpha(230);
+
+    void trace(Path path, Offset via, bool on) {
+      if (on) canvas.drawPath(path, litGlow);
+      canvas.drawPath(path, on ? lit : dimLine);
+      canvas.drawCircle(via, 2.6, Paint()..color = on ? accent : ink.withAlpha(46));
+    }
+
+    // 줄기: 같은 줄은 수평선, 줄이 바뀌는 곳은 아래로 내려가는 수직선
+    final m = layout.main;
+    for (var k = 1; k < m.length; k++) {
+      final p0 = layout.pos[m[k - 1]]!, p1 = layout.pos[m[k]]!;
+      // 앞 판을 풀었으면 이 구간에 힘이 흐른다
+      final on = store.isCleared(campaign[m[k - 1]]);
+      trace(Path()..moveTo(p0.dx, p0.dy)..lineTo(p1.dx, p1.dy), Offset.lerp(p0, p1, 0.5)!, on);
+    }
+    // 곁가지: 본편 판에서 수직으로 조금 내려온 뒤 45°로 꺾인다
+    for (final e in layout.anchorOf.entries) {
+      final p0 = layout.pos[e.value]!, p1 = layout.pos[e.key]!;
+      final on = store.isCleared(campaign[e.value]);
+      final dx = p1.dx - p0.dx;
+      final drop = (p1.dy - p0.dy) - dx.abs();
+      final knee = Offset(p0.dx, p0.dy + math.max(0.0, drop));
+      trace(Path()..moveTo(p0.dx, p0.dy)..lineTo(knee.dx, knee.dy)..lineTo(p1.dx, p1.dy), knee, on);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _TracePainter old) => old.layout != layout || old.accent != accent;
+}
+
+class _NodePainter extends CustomPainter {
+  final Color accent;
+  final bool deep, open, cleared, perfect;
+
+  /// 0~1이면 다음에 풀 자리의 맥박, 음수면 없음.
+  final double pulse;
+  final String label;
+  _NodePainter({required this.accent, required this.deep, required this.open, required this.cleared, required this.perfect, required this.pulse, required this.label});
+
+  Path _shape(Offset c, double r) {
+    if (!deep) return Path()..addOval(Rect.fromCircle(center: c, radius: r));
+    return Path()
+      ..moveTo(c.dx, c.dy - r)
+      ..lineTo(c.dx + r, c.dy)
+      ..lineTo(c.dx, c.dy + r)
+      ..lineTo(c.dx - r, c.dy)
+      ..close();
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final c = size.center(Offset.zero);
+    final r = size.shortestSide / 2 - 2;
+    if (pulse >= 0) {
+      canvas.drawPath(
+          _shape(c, r + 5 + pulse * 5),
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.6
+            ..color = accent.withAlpha((170 * (1 - pulse * 0.7)).round()));
+    }
+    if (cleared) {
+      canvas.drawPath(
+          _shape(c, r + 3),
+          Paint()
+            ..color = accent.withAlpha(50)
+            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8));
+    }
+    canvas.drawPath(_shape(c, r), Paint()..color = cleared ? Color.alphaBlend(accent.withAlpha(52), panel) : panel.withAlpha(open ? 255 : 150));
+    canvas.drawPath(
+        _shape(c, r),
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = cleared || pulse >= 0 ? 2 : 1.4
+          ..strokeJoin = StrokeJoin.round
+          ..color = cleared ? accent : ink.withAlpha(open ? 120 : 34));
+    if (label.isNotEmpty) {
+      final tp = TextPainter(
+        text: TextSpan(text: label, style: TextStyle(fontSize: deep ? 13 : 16, fontWeight: FontWeight.w600, color: cleared ? accent : ink.withAlpha(220))),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      tp.paint(canvas, c - Offset(tp.width / 2, tp.height / 2));
+    } else {
+      // 잠긴 자리: 가운데 작은 점
+      canvas.drawCircle(c, 2.2, Paint()..color = ink.withAlpha(50));
+    }
+    if (perfect) {
+      // 완벽: 오른쪽 위 작은 네 갈래 별
+      final s = Offset(c.dx + r * 0.72, c.dy - r * 0.72);
+      final star = Paint()
+        ..color = accent
+        ..strokeWidth = 1.6
+        ..strokeCap = StrokeCap.round;
+      canvas.drawLine(s.translate(-4, 0), s.translate(4, 0), star);
+      canvas.drawLine(s.translate(0, -4), s.translate(0, 4), star);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _NodePainter old) =>
+      old.pulse != pulse || old.cleared != cleared || old.open != open || old.perfect != perfect || old.label != label || old.accent != accent;
 }
