@@ -32,7 +32,7 @@ class RuneSealApp extends StatelessWidget {
     // 도중에 앱을 껐다 켜면 '룬과 연쇄' 중 아직 안 깬 판부터 이어 간다.
     final coldStart = store.resumeIndex(1).clamp(0, GameController.coldOpenEnd - 1).toInt();
     return MaterialApp(
-      title: 'Rune Seal',
+      title: '루네로',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         brightness: Brightness.dark,

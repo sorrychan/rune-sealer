@@ -33,9 +33,9 @@ class TitleScreen extends StatelessWidget {
               const Spacer(flex: 2),
               const SizedBox(width: 168, height: 168, child: CustomPaint(painter: EmblemPainter())),
               const SizedBox(height: 36),
-              const Text('RUNE SEAL', style: TextStyle(fontSize: 30, fontWeight: FontWeight.w600, color: gold, letterSpacing: 9)),
+              const Text('RUNERO', style: TextStyle(fontSize: 32, fontWeight: FontWeight.w600, color: gold, letterSpacing: 10)),
               const SizedBox(height: 10),
-              Text('봉인 해제', style: TextStyle(fontSize: 15, color: ink.withAlpha(170), letterSpacing: 6)),
+              Text('루네아의 봉인을 풀다', style: TextStyle(fontSize: 14, color: ink.withAlpha(170), letterSpacing: 4)),
               const Spacer(flex: 2),
               _MenuButton(
                 label: '유물 보러 가기',

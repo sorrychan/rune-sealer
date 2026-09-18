@@ -1,13 +1,15 @@
 /// 설정. 어느 메뉴 화면에서든 열 수 있다.
 library;
 
-import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 
 import '../app/progress_store.dart';
 import '../app/theme.dart';
 import '../game/game_painter.dart' show ink, red;
 import '../levels/campaign.dart';
+
+/// 개발자 구역 표시. 출시 때 false로.
+const showDevTools = true;
 
 class SettingsScreen extends StatelessWidget {
   final ProgressStore store;
@@ -56,11 +58,12 @@ class SettingsScreen extends StatelessWidget {
                 child: const Text('지우기'),
               ),
             ),
-            if (kDebugMode) ...[
+            // 개발자 구역: 출시 전까지는 모든 빌드에서 보인다 (디버그 빌드는 프레임이 안 나와 확인용으로 못 쓴다)
+            if (showDevTools) ...[
               const SizedBox(height: 28),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 24),
-                child: Text('개발자 (디버그 빌드에서만)', style: TextStyle(fontSize: 13, color: ink.withAlpha(150), letterSpacing: 2)),
+                child: Text('개발자', style: TextStyle(fontSize: 13, color: ink.withAlpha(150), letterSpacing: 2)),
               ),
               _Row(
                 label: '모든 유물·면·판 열기',
