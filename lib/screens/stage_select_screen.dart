@@ -2,6 +2,7 @@
 ///
 /// 줄기(본편)는 위에서 아래로 굽이치는 회로이고, 심화 해독은 줄기에서 갈라져 나온 마름모 곁가지다.
 /// 푼 구간은 유물 색으로 빛나고, 다음에 풀 자리는 맥박처럼 뛴다.
+/// 앞면·뒷면은 위의 유물 조각 표식으로 뒤집고, 시도를 다 써 닫힌 판은 붉은 원호(남은 시간)로 보이며 길게 누르면 바로 연다.
 library;
 
 import 'dart:math' as math;
@@ -13,7 +14,7 @@ import '../app/routes.dart';
 import '../app/theme.dart';
 import '../core/level.dart';
 import '../game/game_controller.dart';
-import '../game/game_painter.dart' show ink, red, gold;
+import '../game/game_painter.dart' show ink, red;
 import '../game/game_screen.dart';
 import '../game/sfx.dart';
 import '../levels/campaign.dart';
@@ -35,23 +36,60 @@ class StageSelectScreen extends StatefulWidget {
   State<StageSelectScreen> createState() => _StageSelectScreenState();
 }
 
-class _StageSelectScreenState extends State<StageSelectScreen> with SingleTickerProviderStateMixin {
+class _StageSelectScreenState extends State<StageSelectScreen> with TickerProviderStateMixin {
   late final AnimationController _pulse = AnimationController(vsync: this, duration: const Duration(milliseconds: 1500))..repeat(reverse: true);
+
+  /// 앞면↔뒷면 뒤집기. 절반을 지날 때 내용이 바뀐다.
+  late final AnimationController _flip = AnimationController(vsync: this, duration: const Duration(milliseconds: 520));
+
+  /// 잠긴 면을 눌렀을 때 표식이 붉게 한 번 깜빡인다.
+  late final AnimationController _deny = AnimationController(vsync: this, duration: const Duration(milliseconds: 700));
   final ScrollController _scroll = ScrollController();
   bool _scrolled = false;
   Face _face = Face.front;
+  bool _holdGuide = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _flip.addStatusListener((st) {
+      if (st == AnimationStatus.completed) _flip.value = 0;
+    });
+  }
 
   void _setFace(Face f) {
-    if (f == _face) return;
-    setState(() {
-      _face = f;
-      _scrolled = false;
+    if (f == _face || _flip.isAnimating) return;
+    _flip.forward(from: 0);
+    Future.delayed(_flip.duration! ~/ 2, () {
+      if (!mounted) return;
+      setState(() {
+        _face = f;
+        _scrolled = false;
+      });
+    });
+  }
+
+  void _denyFace() {
+    Sfx.denied();
+    _deny.forward(from: 0);
+  }
+
+  /// 처음 잠긴 판을 만났을 때 한 번: 길게 누르면 바로 열린다는 안내.
+  void _showHoldGuide() {
+    final store = widget.controller.store;
+    if (store.hasSeen('lock-hold')) return;
+    store.markSeen('lock-hold');
+    setState(() => _holdGuide = true);
+    Future.delayed(const Duration(seconds: 4), () {
+      if (mounted) setState(() => _holdGuide = false);
     });
   }
 
   @override
   void dispose() {
     _pulse.dispose();
+    _flip.dispose();
+    _deny.dispose();
     _scroll.dispose();
     super.dispose();
   }
@@ -63,7 +101,8 @@ class _StageSelectScreenState extends State<StageSelectScreen> with SingleTicker
     final chapter = chapters.firstWhere((c) => c.id == id);
     final index = chapters.indexOf(chapter);
     final erode = _face == Face.erode;
-    final accent = erode ? Color.alphaBlend(red.withAlpha(110), accentOf(id)) : accentOf(id);
+    final erodeAccent = Color.alphaBlend(red.withAlpha(110), accentOf(id));
+    final accent = erode ? erodeAccent : accentOf(id);
     final (a, b) = chapterRange(id, _face);
     final (main, deep) = chapterTracks(id, _face);
     return MenuScaffold(
@@ -74,105 +113,137 @@ class _StageSelectScreenState extends State<StageSelectScreen> with SingleTicker
           final need = unlockNeed(id);
           final total = b - a;
           final resume = store.resumeIndex(id, _face);
-          final hasNext = index + 1 < chapters.length;
-          final frontCleared = store.clearedIn(id);
           final hasErode = chapterRange(id, Face.erode).$2 > chapterRange(id, Face.erode).$1;
           final erodeOpen = hasErode && store.faceUnlocked(id, Face.erode);
-          final prereqName = chapters.firstWhere((c) => c.id == erodePrereqChapters.first).name;
-          final erodeLabel = erodeOpen
-              ? '침식'
-              : (!store.chapterOpened(id) ? '침식 · ${(unlockRatio * 100).round()}% 후' : '침식 · $prereqName 후');
-          final status = erode
-              ? (cleared >= total ? '침식을 모두 걷어냈습니다' : '침식 $cleared / $total')
-              : frontCleared >= need
-                  ? (hasNext ? '다음 유물이 열렸습니다' : '모든 봉인의 흐름을 읽었습니다')
-                  : (hasNext ? '다음 유물까지 ${need - frontCleared}' : '해독 완료까지 ${need - frontCleared}');
-          return Stack(
+          // 뒷면이 닫힌 까닭: 이 유물이 80%가 안 됐으면 고리 눈금이 말해 주고, 정화 룬 유물이 안 열렸으면 그 유물의 번호를 옆에 둔다.
+          final needsPrereq = hasErode && !erodeOpen && store.chapterOpened(id);
+          final prereqRoman = roman[chapters.indexWhere((c) => c.id == erodePrereqChapters.first) % roman.length];
+          final frontTotal = chapterRange(id).$2 - chapterRange(id).$1;
+          return Column(
             children: [
-              // 배경: 풀어야 할 유물. 진행할수록 밝아진다.
-              Positioned.fill(
-                child: IgnorePointer(
-                  child: Center(
-                    child: FractionallySizedBox(
-                      widthFactor: 0.95,
-                      child: AspectRatio(
-                        aspectRatio: 1,
-                        child: CustomPaint(
-                          painter: RelicPainter(
-                            accent: accent,
-                            open: true,
-                            opened: cleared >= need,
-                            progress: total == 0 ? 0 : cleared / total,
-                            sides: 3 + index % 6,
-                            dim: 0.22 + 0.33 * (total == 0 ? 0 : cleared / total),
+              TopBar(
+                title: chapter.name,
+                onSettings: () => Navigator.of(context).push(fadeRoute(SettingsScreen(store: store))),
+              ),
+              // 앞면(봉인) / 뒷면(침식) 표식. 유물 조각 두 개, 지금 보는 면이 채워진다.
+              SizedBox(
+                height: 34,
+                child: hasErode
+                    ? AnimatedBuilder(
+                        animation: _deny,
+                        builder: (context, _) => Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            _FaceToken(selected: !erode, enabled: true, accent: accentOf(id), sides: 3 + index % 6, label: '봉인', onTap: () => _setFace(Face.front)),
+                            const SizedBox(width: 14),
+                            _FaceToken(
+                              selected: erode,
+                              enabled: erodeOpen,
+                              accent: erodeAccent,
+                              sides: 3 + index % 6,
+                              label: erodeOpen ? '침식' : '침식 · 잠김',
+                              deny: _deny.isAnimating ? 1 - _deny.value : 0,
+                              onTap: erodeOpen ? () => _setFace(Face.erode) : _denyFace,
+                            ),
+                            if (needsPrereq) ...[
+                              const SizedBox(width: 6),
+                              Text(prereqRoman, style: TextStyle(fontSize: 11, letterSpacing: 1, color: accentOf(erodePrereqChapters.first).withAlpha(150))),
+                            ],
+                          ],
+                        ),
+                      )
+                    : null,
+              ),
+              Expanded(
+                child: AnimatedBuilder(
+                  animation: _flip,
+                  builder: (context, child) {
+                    final t = _flip.value;
+                    final angle = t < 0.5 ? t * math.pi : (t - 1) * math.pi;
+                    return Transform(
+                      alignment: Alignment.center,
+                      transform: Matrix4.identity()
+                        ..setEntry(3, 2, 0.0012)
+                        ..rotateY(angle),
+                      child: child,
+                    );
+                  },
+                  child: Stack(
+                    children: [
+                      // 배경: 풀어야 할 유물. 진행할수록 밝아진다. 앞면의 고리 눈금이 다음 유물이 열리는 자리다.
+                      Positioned.fill(
+                        child: IgnorePointer(
+                          child: Center(
+                            child: FractionallySizedBox(
+                              widthFactor: 0.95,
+                              child: AspectRatio(
+                                aspectRatio: 1,
+                                child: CustomPaint(
+                                  painter: RelicPainter(
+                                    accent: accent,
+                                    open: true,
+                                    opened: erode ? cleared >= total : cleared >= need,
+                                    progress: total == 0 ? 0 : cleared / total,
+                                    sides: 3 + index % 6,
+                                    mark: erode || frontTotal == 0 ? -1 : need / frontTotal,
+                                    dim: 0.22 + 0.33 * (total == 0 ? 0 : cleared / total),
+                                  ),
+                                ),
+                              ),
+                            ),
                           ),
                         ),
                       ),
-                    ),
+                      Positioned.fill(
+                        child: LayoutBuilder(
+                        builder: (context, box) {
+                          final layout = _CircuitLayout(box.maxWidth, main, deep, id, _face);
+                          if (!_scrolled) {
+                            _scrolled = true;
+                            final target = layout.pos[resume];
+                            if (target != null) {
+                              WidgetsBinding.instance.addPostFrameCallback((_) {
+                                if (!_scroll.hasClients) return;
+                                final y = (target.dy - box.maxHeight / 2).clamp(0.0, _scroll.position.maxScrollExtent).toDouble();
+                                _scroll.jumpTo(y);
+                              });
+                            }
+                          }
+                          return SingleChildScrollView(
+                            controller: _scroll,
+                            child: SizedBox(
+                              width: box.maxWidth,
+                              height: math.max(layout.height, box.maxHeight),
+                              child: Stack(
+                                children: [
+                                  Positioned.fill(
+                                    child: CustomPaint(painter: _TracePainter(layout: layout, store: store, accent: accent)),
+                                  ),
+                                  for (final i in [...main, ...deep])
+                                    _node(context, store, layout, i, i - a + 1, accent, i == resume),
+                                ],
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                      ),
+                      // 첫 잠금 안내 (한 번만)
+                      Positioned(
+                        left: 0,
+                        right: 0,
+                        top: 8,
+                        child: IgnorePointer(
+                          child: AnimatedOpacity(
+                            opacity: _holdGuide ? 1 : 0,
+                            duration: const Duration(milliseconds: 300),
+                            child: Text('길게 누르면 바로 열립니다', textAlign: TextAlign.center, style: TextStyle(fontSize: 12, letterSpacing: 1, color: ink.withAlpha(170))),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-              ),
-              Column(
-                children: [
-                  TopBar(
-                    title: chapter.name,
-                    onSettings: () => Navigator.of(context).push(fadeRoute(SettingsScreen(store: store))),
-                  ),
-                  Text(erode ? status : '봉인 $cleared / $total   ·   $status',
-                      style: TextStyle(fontSize: 13, color: ink.withAlpha(170), letterSpacing: 0.5)),
-                  const SizedBox(height: 8),
-                  // 앞면(봉인) / 뒷면(침식) 전환. 뒷면은 앞면 80% + 정화 룬 유물 80%가 필요하다.
-                  if (hasErode)
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        _FaceChip(label: '봉인', selected: !erode, enabled: true, accent: accentOf(id), onTap: () => _setFace(Face.front)),
-                        const SizedBox(width: 8),
-                        _FaceChip(
-                          label: erodeLabel,
-                          selected: erode,
-                          enabled: erodeOpen,
-                          accent: Color.alphaBlend(red.withAlpha(110), accentOf(id)),
-                          onTap: erodeOpen ? () => _setFace(Face.erode) : Sfx.denied,
-                        ),
-                      ],
-                    ),
-                  const SizedBox(height: 6),
-                  Expanded(
-                    child: LayoutBuilder(
-                      builder: (context, box) {
-                        final layout = _CircuitLayout(box.maxWidth, main, deep, id, _face);
-                        if (!_scrolled) {
-                          _scrolled = true;
-                          final target = layout.pos[resume];
-                          if (target != null) {
-                            WidgetsBinding.instance.addPostFrameCallback((_) {
-                              if (!_scroll.hasClients) return;
-                              final y = (target.dy - box.maxHeight / 2).clamp(0.0, _scroll.position.maxScrollExtent).toDouble();
-                              _scroll.jumpTo(y);
-                            });
-                          }
-                        }
-                        return SingleChildScrollView(
-                          controller: _scroll,
-                          child: SizedBox(
-                            width: box.maxWidth,
-                            height: math.max(layout.height, box.maxHeight),
-                            child: Stack(
-                              children: [
-                                Positioned.fill(
-                                  child: CustomPaint(painter: _TracePainter(layout: layout, store: store, accent: accent)),
-                                ),
-                                for (final i in [...main, ...deep])
-                                  _node(context, store, layout, i, i - a + 1, accent, i == resume),
-                              ],
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-                  ),
-                ],
               ),
             ],
           );
@@ -200,20 +271,27 @@ class _StageSelectScreenState extends State<StageSelectScreen> with SingleTicker
       child: Semantics(
         button: true,
         enabled: open,
-        label: '${isDeep ? '심화 해독 ' : ''}$number번 판${cleared ? ', 완료' : ''}${perfect ? ', 완벽' : ''}${open ? '' : ', 잠김'}${lockedUntil != null ? ', 잠시 닫힘' : ''}',
+        label: '${isDeep ? '심화 해독 ' : ''}$number번 판${cleared ? ', 완료' : ''}${perfect ? ', 완벽' : ''}${open ? '' : ', 잠김'}${lockedUntil != null ? ', 잠시 닫힘. 길게 누르면 바로 엽니다' : ''}',
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: !open
               ? Sfx.denied
               : lockedUntil != null
-                  ? () => _showLocked(context, store, s, lockedUntil)
+                  ? () {
+                      Sfx.denied();
+                      _showHoldGuide();
+                    }
                   : () async {
                       final r = await Navigator.of(context).push(fadeRoute(GameScreen(controller: widget.controller, startIndex: i)));
-                      if (r == 'locked' && context.mounted) {
-                        final until = store.lockedUntil(s);
-                        if (until != null) _showLocked(context, store, s, until);
-                      }
+                      if (r == 'locked' && mounted) _showHoldGuide();
                     },
+          // 닫힌 판을 길게 누르면 바로 연다 (토큰·광고 보상 자리, 지금은 무료)
+          onLongPress: lockedUntil != null
+              ? () {
+                  Sfx.unlock();
+                  store.unlockNow(s);
+                }
+              : null,
           child: Center(
             child: AnimatedBuilder(
               animation: _pulse,
@@ -226,8 +304,8 @@ class _StageSelectScreenState extends State<StageSelectScreen> with SingleTicker
                   cleared: cleared,
                   perfect: perfect,
                   pulse: current ? _pulse.value : -1,
-                  label: open ? (lockedUntil != null ? _remaining(lockedUntil) : '$number') : '',
-                  dim: lockedUntil != null,
+                  label: open && lockedUntil == null ? '$number' : '',
+                  lock: lockedUntil == null ? -1 : _lockFraction(lockedUntil),
                 ),
               ),
             ),
@@ -238,53 +316,85 @@ class _StageSelectScreenState extends State<StageSelectScreen> with SingleTicker
   }
 }
 
-String _remaining(DateTime until) {
-  final s = until.difference(DateTime.now()).inSeconds.clamp(0, 359999);
-  return '${s ~/ 60}:${(s % 60).toString().padLeft(2, '0')}';
+/// 잠금이 남은 비율 (1 = 방금 닫힘, 0 = 열림).
+double _lockFraction(DateTime until) {
+  final left = until.difference(DateTime.now()).inMilliseconds;
+  return (left / ProgressStore.cooldown.inMilliseconds).clamp(0.0, 1.0).toDouble();
 }
 
-/// 시도를 다 써서 닫힌 판: 남은 시간과 "바로 열기"(토큰·광고 보상 자리, 지금은 무료).
-Future<void> _showLocked(BuildContext context, ProgressStore store, StageRef s, DateTime until) async {
-  final open = await showDialog<bool>(
-    context: context,
-    builder: (context) => AlertDialog(
-      backgroundColor: panel,
-      title: const Text('봉인이 저항합니다', style: TextStyle(fontSize: 18, color: ink)),
-      content: Text('시도를 다 썼습니다. ${_remaining(until)} 뒤에 다시 열립니다.\n그동안 다른 판은 풀 수 있습니다.',
-          style: TextStyle(fontSize: 14, height: 1.6, color: ink.withAlpha(200))),
-      actions: [
-        TextButton(onPressed: () => Navigator.of(context).pop(false), child: Text('기다리기', style: TextStyle(color: ink.withAlpha(200)))),
-        TextButton(onPressed: () => Navigator.of(context).pop(true), child: const Text('바로 열기', style: TextStyle(color: gold))),
-      ],
-    ),
-  );
-  if (open == true) store.unlockNow(s);
-}
-
-/// 회로 위 각 판의 자리. 본편은 4칸씩 굽이치고, 심화 해독은 갈라져 나오는 본편 판의 대각선 아래에 둔다.
-/// 앞면·뒷면 전환 칩.
-class _FaceChip extends StatelessWidget {
-  final String label;
+/// 앞면·뒷면 표식: 작은 유물 조각. 보는 면은 채워지고, 잠긴 면은 옅다.
+class _FaceToken extends StatelessWidget {
   final bool selected, enabled;
   final Color accent;
+  final int sides;
+  final String label;
+  final double deny;
   final VoidCallback onTap;
-  const _FaceChip({required this.label, required this.selected, required this.enabled, required this.accent, required this.onTap});
+  const _FaceToken({required this.selected, required this.enabled, required this.accent, required this.sides, required this.label, required this.onTap, this.deny = 0});
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: selected ? accent.withAlpha(46) : Colors.transparent,
-      shape: StadiumBorder(side: BorderSide(color: selected ? accent : ink.withAlpha(enabled ? 60 : 24))),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
+    return Semantics(
+      button: true,
+      selected: selected,
+      enabled: enabled,
+      label: label,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
         onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-          child: Text(label, style: TextStyle(fontSize: 12, letterSpacing: 1, color: selected ? accent : ink.withAlpha(enabled ? 170 : 70))),
+        child: SizedBox(
+          width: 40,
+          height: 34,
+          child: CustomPaint(painter: _TokenPainter(accent: accent, selected: selected, enabled: enabled, sides: sides, deny: deny)),
         ),
       ),
     );
   }
+}
+
+class _TokenPainter extends CustomPainter {
+  final Color accent;
+  final bool selected, enabled;
+  final int sides;
+  final double deny;
+  _TokenPainter({required this.accent, required this.selected, required this.enabled, required this.sides, required this.deny});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final c = size.center(Offset.zero);
+    const r = 9.0;
+    final path = Path();
+    for (var k = 0; k < sides; k++) {
+      final an = -math.pi / 2 + k * 2 * math.pi / sides;
+      final pt = c + Offset(math.cos(an), math.sin(an)) * r;
+      if (k == 0) {
+        path.moveTo(pt.dx, pt.dy);
+      } else {
+        path.lineTo(pt.dx, pt.dy);
+      }
+    }
+    path.close();
+    final col = deny > 0 ? Color.lerp(accent, red, deny)! : accent;
+    if (selected) {
+      canvas.drawPath(path, Paint()..color = col.withAlpha(60)..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6));
+      canvas.drawPath(path, Paint()..color = col.withAlpha(90));
+    }
+    canvas.drawPath(
+        path,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = selected ? 1.8 : 1.2
+          ..strokeJoin = StrokeJoin.round
+          ..color = col.withAlpha(selected ? 255 : (enabled ? 150 : 60)));
+    if (!enabled) {
+      // 잠김: 가운데 작은 점
+      canvas.drawCircle(c, 1.8, Paint()..color = col.withAlpha(deny > 0 ? 255 : 90));
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _TokenPainter old) =>
+      old.selected != selected || old.enabled != enabled || old.accent != accent || old.sides != sides || old.deny != deny;
 }
 
 class _CircuitLayout {
@@ -391,9 +501,9 @@ class _NodePainter extends CustomPainter {
   final double pulse;
   final String label;
 
-  /// 잠시 닫힌 판 (남은 시간이 label로 온다).
-  final bool dim;
-  _NodePainter({required this.accent, required this.deep, required this.open, required this.cleared, required this.perfect, required this.pulse, required this.label, this.dim = false});
+  /// 잠시 닫힌 판: 남은 잠금 비율 (1 = 방금 닫힘). 음수면 열려 있음.
+  final double lock;
+  _NodePainter({required this.accent, required this.deep, required this.open, required this.cleared, required this.perfect, required this.pulse, required this.label, this.lock = -1});
 
   Path _shape(Offset c, double r) {
     if (!deep) return Path()..addOval(Rect.fromCircle(center: c, radius: r));
@@ -424,7 +534,7 @@ class _NodePainter extends CustomPainter {
             ..color = accent.withAlpha(50)
             ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8));
     }
-    canvas.drawPath(_shape(c, r), Paint()..color = cleared ? Color.alphaBlend(accent.withAlpha(52), panel) : panel.withAlpha(open ? 255 : 150));
+    canvas.drawPath(_shape(c, r), Paint()..color = cleared ? Color.alphaBlend(accent.withAlpha(52), panel) : panel.withAlpha(open && lock < 0 ? 255 : 150));
     canvas.drawPath(
         _shape(c, r),
         Paint()
@@ -436,10 +546,23 @@ class _NodePainter extends CustomPainter {
       final tp = TextPainter(
         text: TextSpan(
             text: label,
-            style: TextStyle(fontSize: dim ? 11 : (deep ? 13 : 16), fontWeight: FontWeight.w600, color: dim ? red.withAlpha(220) : (cleared ? accent : ink.withAlpha(220)))),
+            style: TextStyle(fontSize: deep ? 13 : 16, fontWeight: FontWeight.w600, color: cleared ? accent : ink.withAlpha(220))),
         textDirection: TextDirection.ltr,
       )..layout();
       tp.paint(canvas, c - Offset(tp.width / 2, tp.height / 2));
+    } else if (lock >= 0) {
+      // 잠시 닫힘: 남은 시간만큼 붉은 원호가 줄어든다. 길게 누르면 바로 연다.
+      canvas.drawArc(
+          Rect.fromCircle(center: c, radius: r * 0.55),
+          -math.pi / 2,
+          2 * math.pi * lock,
+          false,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 2.2
+            ..strokeCap = StrokeCap.round
+            ..color = red.withAlpha(220));
+      canvas.drawCircle(c, 2.0, Paint()..color = red.withAlpha(160));
     } else {
       // 잠긴 자리: 가운데 작은 점
       canvas.drawCircle(c, 2.2, Paint()..color = ink.withAlpha(50));
@@ -458,5 +581,5 @@ class _NodePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _NodePainter old) =>
-      old.pulse != pulse || old.cleared != cleared || old.open != open || old.perfect != perfect || old.label != label || old.accent != accent || old.dim != dim;
+      old.pulse != pulse || old.cleared != cleared || old.open != open || old.perfect != perfect || old.label != label || old.accent != accent || old.lock != lock;
 }

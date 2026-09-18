@@ -5,7 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../app/progress_store.dart';
 import '../app/theme.dart';
-import '../game/game_painter.dart' show ink, red;
+import '../game/game_painter.dart' show ink, red, gold;
 import '../levels/campaign.dart';
 
 /// 개발자 구역 표시. 출시 때 false로.
@@ -39,17 +39,29 @@ class SettingsScreen extends StatelessWidget {
         builder: (context, _) => ListView(
           children: [
             const TopBar(title: '설정'),
-            const SizedBox(height: 8),
-            _Row(
-              label: '소리',
-              note: '사운드 엔진 연결 전이라 아직 소리가 나지 않습니다',
-              trailing: Switch(value: store.soundOn, onChanged: store.setSound),
+            const SizedBox(height: 16),
+            // 소리·진동: 글자 없는 아이콘 토글. 켜지면 유물 색, 꺼지면 옅고 사선 아이콘.
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                _IconToggle(
+                  on: store.soundOn,
+                  onIcon: Icons.volume_up_rounded,
+                  offIcon: Icons.volume_off_rounded,
+                  label: '소리',
+                  onChanged: store.setSound,
+                ),
+                const SizedBox(width: 28),
+                _IconToggle(
+                  on: store.hapticsOn,
+                  onIcon: Icons.vibration_rounded,
+                  offIcon: Icons.mobile_off_rounded,
+                  label: '진동',
+                  onChanged: store.setHaptics,
+                ),
+              ],
             ),
-            _Row(
-              label: '진동',
-              trailing: Switch(value: store.hapticsOn, onChanged: store.setHaptics),
-            ),
-            const SizedBox(height: 20),
+            const SizedBox(height: 28),
             _Row(
               label: '진행 기록 지우기',
               trailing: OutlinedButton(
@@ -125,6 +137,37 @@ class _DevChapterRow extends StatelessWidget {
             ],
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// 켜고 끄는 둥근 아이콘 버튼. 켜지면 금색 테두리, 꺼지면 옅다.
+class _IconToggle extends StatelessWidget {
+  final bool on;
+  final IconData onIcon, offIcon;
+  final String label;
+  final ValueChanged<bool> onChanged;
+  const _IconToggle({required this.on, required this.onIcon, required this.offIcon, required this.label, required this.onChanged});
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      toggled: on,
+      label: label,
+      child: Material(
+        color: on ? gold.withAlpha(28) : Colors.transparent,
+        shape: CircleBorder(side: BorderSide(color: on ? gold.withAlpha(180) : ink.withAlpha(50))),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          customBorder: const CircleBorder(),
+          onTap: () => onChanged(!on),
+          child: SizedBox(
+            width: 56,
+            height: 56,
+            child: Icon(on ? onIcon : offIcon, size: 24, color: on ? gold : ink.withAlpha(90)),
+          ),
+        ),
       ),
     );
   }

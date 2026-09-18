@@ -56,6 +56,9 @@ class GameController extends ChangeNotifier implements WorldFx {
   /// 이 판의 남은 시도 (무제한이면 -1)와 최대 시도.
   int attemptsLeft = -1, attemptsMax = 0;
 
+  /// 남은 시도 눈금을 보여 주는 남은 시간(초). 실패 직후와 (시도를 이미 쓴 판에) 들어올 때만 잠깐 보인다.
+  double attemptShowT = 0;
+
   // ── 레이아웃 (픽셀) ──
   double width = 0, height = 0, boardSize = 0, ox = 0, oy = 0;
   double get runeRadius => math.max(20, boardSize * 0.06);
@@ -187,6 +190,7 @@ class GameController extends ChangeNotifier implements WorldFx {
     final st0 = stage;
     attemptsMax = st0 == null ? 0 : ProgressStore.attemptsMax(st0);
     attemptsLeft = st0 == null ? -1 : store.attemptsLeft(st0);
+    attemptShowT = attemptsMax > 0 && attemptsLeft < attemptsMax ? 2.5 : 0;
     shellDrag = null;
     _clearHint();
     _doneTaps.clear();
@@ -646,6 +650,7 @@ class GameController extends ChangeNotifier implements WorldFx {
     if (st != null && attemptsMax > 0) {
       store.recordFail(st);
       attemptsLeft = store.attemptsLeft(st);
+      attemptShowT = 3.0;
     }
     if (i >= 0) {
       vis[i].cursed = 1;
@@ -687,6 +692,7 @@ class GameController extends ChangeNotifier implements WorldFx {
       if (_hintNoticeT <= 0) hintNotice = null;
     }
     failFlash = math.max(0, failFlash - dt * 2);
+    attemptShowT = math.max(0, attemptShowT - dt);
     for (final v in vis) {
       v.flash = math.max(0, v.flash - dt * 2.5);
       v.vflash = math.max(0, v.vflash - dt * 2);

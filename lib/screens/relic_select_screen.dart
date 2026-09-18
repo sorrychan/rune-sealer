@@ -1,14 +1,13 @@
 /// 유물 선택. 한 화면에 유물 하나, 좌우로 넘긴다. 유물이 몇 개로 늘어도 같은 화면으로 감당한다.
 library;
 
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 
 import '../app/routes.dart';
 import '../app/theme.dart';
 import '../game/game_controller.dart';
 import '../game/game_painter.dart' show ink;
+import '../game/sfx.dart';
 import '../levels/campaign.dart';
 import 'relic_painter.dart';
 import 'settings_screen.dart';
@@ -98,9 +97,11 @@ class _RelicPage extends StatelessWidget {
     final (a, b) = chapterRange(chapter.id);
     final total = b - a;
     final cleared = store.clearedIn(chapter.id);
-    final perfect = store.perfectIn(chapter.id);
     final opened = store.chapterOpened(chapter.id);
     final accent = accentOf(chapter.id);
+    final (ea, eb) = chapterRange(chapter.id, Face.erode);
+    final hasErode = eb > ea && store.faceUnlocked(chapter.id, Face.erode);
+    // 진행은 글자 대신 고리로: 바깥 고리가 차오르고, 다음 유물이 열리는 자리에 눈금이 있다.
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
       child: Material(
@@ -111,7 +112,7 @@ class _RelicPage extends StatelessWidget {
         ),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
-          onTap: open ? () => Navigator.of(context).push(fadeRoute(StageSelectScreen(controller: controller, chapterId: chapter.id))) : null,
+          onTap: open ? () => Navigator.of(context).push(fadeRoute(StageSelectScreen(controller: controller, chapterId: chapter.id))) : Sfx.denied,
           child: Padding(
             padding: const EdgeInsets.fromLTRB(24, 28, 24, 24),
             child: Column(
@@ -120,35 +121,33 @@ class _RelicPage extends StatelessWidget {
                 const Spacer(),
                 AspectRatio(
                   aspectRatio: 1,
-                  child: CustomPaint(painter: RelicPainter(accent: accent, open: open, opened: opened, progress: total == 0 ? 0 : cleared / total, sides: 3 + index % 6)),
-                ),
-                const Spacer(),
-                Text(open ? chapter.name : '봉인된 유물',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 22, fontWeight: FontWeight.w600, color: ink.withAlpha(open ? 240 : 100), letterSpacing: 1)),
-                const SizedBox(height: 8),
-                Text(open ? chapter.rule : '앞 유물의 봉인을 ${(unlockRatio * 100).round()}% 풀면 열립니다',
-                    textAlign: TextAlign.center, style: TextStyle(fontSize: 14, color: ink.withAlpha(open ? 160 : 90))),
-                const SizedBox(height: 22),
-                if (open) ...[
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(2),
-                    child: LinearProgressIndicator(
-                      value: total == 0 ? 0 : math.min(1.0, cleared / total),
-                      minHeight: 3,
-                      backgroundColor: ink.withAlpha(26),
-                      valueColor: AlwaysStoppedAnimation(accent),
+                  child: CustomPaint(
+                    painter: RelicPainter(
+                      accent: accent,
+                      open: open,
+                      opened: opened,
+                      progress: total == 0 ? 0 : cleared / total,
+                      sides: 3 + index % 6,
+                      mark: total == 0 ? -1 : unlockNeed(chapter.id) / total,
+                      erode: hasErode ? store.clearedIn(chapter.id, Face.erode) / (eb - ea) : -1,
                     ),
                   ),
-                  const SizedBox(height: 10),
-                  Text(
-                    store.faceUnlocked(chapter.id, Face.erode) && chapterRange(chapter.id, Face.erode).$2 > chapterRange(chapter.id, Face.erode).$1
-                        ? '봉인 $cleared / $total   ·   침식 ${store.clearedIn(chapter.id, Face.erode)} / ${chapterRange(chapter.id, Face.erode).$2 - chapterRange(chapter.id, Face.erode).$1}   ·   완벽 $perfect'
-                        : '봉인 $cleared / $total   ·   완벽 $perfect',
-                    style: TextStyle(fontSize: 13, color: ink.withAlpha(170), letterSpacing: 0.5),
-                  ),
-                ] else
-                  Icon(Icons.lock_outline_rounded, size: 22, color: ink.withAlpha(90)),
+                ),
+                const Spacer(),
+                SizedBox(
+                  height: 30,
+                  child: open
+                      ? Text(chapter.name,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(fontSize: 22, fontWeight: FontWeight.w600, color: ink.withAlpha(240), letterSpacing: 1))
+                      : Icon(Icons.lock_outline_rounded, size: 22, color: ink.withAlpha(90)),
+                ),
+                const SizedBox(height: 8),
+                SizedBox(
+                  height: 20,
+                  child: open ? Text(chapter.rule, textAlign: TextAlign.center, style: TextStyle(fontSize: 14, color: ink.withAlpha(160))) : null,
+                ),
+                const SizedBox(height: 10),
               ],
             ),
           ),

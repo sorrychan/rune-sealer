@@ -5,19 +5,37 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
-import '../game/game_painter.dart' show ink;
+import '../game/game_painter.dart' show ink, red;
 
 /// 유물 실루엣 자리. 챕터 테마 작업에서 유물별 그림으로 바꿀 곳.
 /// 지금은 다각형 틀 + 진행만큼 차오르는 바깥 고리로 대신한다.
+///
+/// 바깥 고리가 곧 진행도다. [mark] 자리(다음 유물이 열리는 지점)에 작은 눈금을 긋고,
+/// 침식 면이 열렸으면 그 바깥에 붉은 기가 도는 얇은 고리를 하나 더 두른다.
 class RelicPainter extends CustomPainter {
   final Color accent;
   final bool open, opened;
   final double progress;
   final int sides;
 
+  /// 다음 유물이 열리는 진행 비율 (0~1). 음수면 눈금 없음.
+  final double mark;
+
+  /// 침식 면 진행 (0~1). 음수면 침식 고리 없음.
+  final double erode;
+
   /// 전체 불투명도 배율 (회로 화면의 배경으로 쓸 때 낮춘다).
   final double dim;
-  const RelicPainter({required this.accent, required this.open, required this.opened, required this.progress, required this.sides, this.dim = 1});
+  const RelicPainter({
+    required this.accent,
+    required this.open,
+    required this.opened,
+    required this.progress,
+    required this.sides,
+    this.mark = -1,
+    this.erode = -1,
+    this.dim = 1,
+  });
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -56,15 +74,49 @@ class RelicPainter extends CustomPainter {
     canvas.drawPath(poly(r * 0.55, math.pi / 2), stroke..strokeWidth = 1.4);
     canvas.drawCircle(c, r * 0.12, Paint()..color = accent.withAlpha((255 * a * (opened ? 1 : 0.5)).round()));
     // 바깥 고리: 바탕 + 진행
-    final ring = Rect.fromCircle(center: c, radius: r * 1.28);
+    final rr = r * 1.28;
+    final ring = Rect.fromCircle(center: c, radius: rr);
     canvas.drawArc(ring, 0, 2 * math.pi, false, stroke..color = ink.withAlpha(((open ? 30 : 16) * dim).round())..strokeWidth = 2);
-    if (open && progress > 0) {
-      canvas.drawArc(ring, -math.pi / 2, 2 * math.pi * progress.clamp(0.0, 1.0).toDouble(), false,
+    final prog = progress.clamp(0.0, 1.0).toDouble();
+    if (open && prog > 0) {
+      canvas.drawArc(ring, -math.pi / 2, 2 * math.pi * prog, false,
           stroke..color = accent.withAlpha((255 * dim).round())..strokeWidth = 2.6..strokeCap = StrokeCap.round);
+    }
+    // 해금 눈금: 고리를 가로지르는 짧은 선. 지나면 유물 색, 아니면 옅게.
+    if (open && mark >= 0 && mark < 1) {
+      final an = -math.pi / 2 + 2 * math.pi * mark;
+      final d = Offset(math.cos(an), math.sin(an));
+      final reached = prog >= mark - 1e-9;
+      canvas.drawLine(
+          c + d * (rr - 7),
+          c + d * (rr + 7),
+          Paint()
+            ..strokeWidth = reached ? 2.4 : 1.6
+            ..strokeCap = StrokeCap.round
+            ..color = (reached ? accent : ink).withAlpha(((reached ? 255 : 120) * dim).round()));
+    }
+    // 침식 고리: 바깥쪽 얇은 붉은 고리
+    if (open && erode >= 0) {
+      final er = Rect.fromCircle(center: c, radius: rr + 9);
+      final ecol = Color.alphaBlend(red.withAlpha(120), accent);
+      canvas.drawArc(er, 0, 2 * math.pi, false,
+          stroke..color = ecol.withAlpha((40 * dim).round())..strokeWidth = 1.2..strokeCap = StrokeCap.butt);
+      final ep = erode.clamp(0.0, 1.0).toDouble();
+      if (ep > 0) {
+        canvas.drawArc(er, -math.pi / 2, 2 * math.pi * ep, false,
+            stroke..color = ecol.withAlpha((230 * dim).round())..strokeWidth = 1.6..strokeCap = StrokeCap.round);
+      }
     }
   }
 
   @override
   bool shouldRepaint(covariant RelicPainter old) =>
-      old.accent != accent || old.open != open || old.opened != opened || old.progress != progress || old.sides != sides || old.dim != dim;
+      old.accent != accent ||
+      old.open != open ||
+      old.opened != opened ||
+      old.progress != progress ||
+      old.sides != sides ||
+      old.mark != mark ||
+      old.erode != erode ||
+      old.dim != dim;
 }

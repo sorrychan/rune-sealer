@@ -1,5 +1,10 @@
 /// 타이틀. 두 번째 실행부터 앱의 첫 화면이고, 첫 실행에서는 콜드 오픈 3판 뒤에 처음 나온다.
+///
+/// 글자 없이 문양이 곧 버튼이다. 문양(또는 아래 맥동하는 점)을 누르면 유물 화면으로 간다.
+/// 부제와 "누르기" 안내는 처음 한 번만 보인다. 캠페인을 다 풀면 점 옆에 작은 해(오늘의 봉인)가 생긴다.
 library;
+
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
@@ -12,18 +17,56 @@ import '../levels/campaign.dart';
 import 'relic_select_screen.dart';
 import 'settings_screen.dart';
 
-class TitleScreen extends StatelessWidget {
+class TitleScreen extends StatefulWidget {
   final GameController controller;
   const TitleScreen({super.key, required this.controller});
 
   @override
+  State<TitleScreen> createState() => _TitleScreenState();
+}
+
+class _TitleScreenState extends State<TitleScreen> with SingleTickerProviderStateMixin {
+  late final AnimationController _pulse = AnimationController(vsync: this, duration: const Duration(milliseconds: 1800))..repeat();
+  late final bool _showSub;
+  bool _showTapHint = false;
+  bool _pressed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final store = widget.controller.store;
+    _showSub = !store.hasSeen('title-sub');
+    _showTapHint = !store.hasSeen('title-tap');
+    store.markSeen('title-sub');
+  }
+
+  @override
+  void dispose() {
+    _pulse.dispose();
+    super.dispose();
+  }
+
+  void _go() {
+    final store = widget.controller.store;
+    if (_showTapHint) {
+      store.markSeen('title-tap');
+      setState(() => _showTapHint = false);
+    }
+    final last = campaign[store.lastStage];
+    Navigator.of(context).push(fadeRoute(RelicSelectScreen(controller: widget.controller, initialChapterId: last.chapter.id)));
+  }
+
+  void _daily() {
+    Navigator.of(context).push(fadeRoute(GameScreen(controller: widget.controller, startIndex: GameController.dailyStart)));
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final store = controller.store;
+    final store = widget.controller.store;
     return MenuScaffold(
       child: AnimatedBuilder(
         animation: store,
         builder: (context, _) {
-          final last = campaign[store.lastStage];
           return Column(
             children: [
               TopBar(
@@ -31,23 +74,56 @@ class TitleScreen extends StatelessWidget {
                 onSettings: () => Navigator.of(context).push(fadeRoute(SettingsScreen(store: store))),
               ),
               const Spacer(flex: 2),
-              const SizedBox(width: 168, height: 168, child: CustomPaint(painter: EmblemPainter())),
+              Semantics(
+                button: true,
+                label: '유물 보러 가기',
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTapDown: (_) => setState(() => _pressed = true),
+                  onTapUp: (_) => setState(() => _pressed = false),
+                  onTapCancel: () => setState(() => _pressed = false),
+                  onTap: _go,
+                  child: AnimatedScale(
+                    scale: _pressed ? 0.94 : 1,
+                    duration: const Duration(milliseconds: 120),
+                    child: const SizedBox(width: 168, height: 168, child: CustomPaint(painter: EmblemPainter())),
+                  ),
+                ),
+              ),
               const SizedBox(height: 36),
               const Text('RUNERO', style: TextStyle(fontSize: 32, fontWeight: FontWeight.w600, color: gold, letterSpacing: 10)),
               const SizedBox(height: 10),
-              Text('루네아의 봉인을 풀다', style: TextStyle(fontSize: 14, color: ink.withAlpha(170), letterSpacing: 4)),
-              const Spacer(flex: 2),
-              _MenuButton(
-                label: '유물 보러 가기',
-                primary: true,
-                onTap: () => Navigator.of(context).push(fadeRoute(RelicSelectScreen(controller: controller, initialChapterId: last.chapter.id))),
-              ),
-              const SizedBox(height: 12),
-              _MenuButton(
-                label: store.campaignDone ? '오늘의 봉인' : '오늘의 봉인 · 모든 유물을 풀면 열립니다',
-                onTap: store.campaignDone
-                    ? () => Navigator.of(context).push(fadeRoute(GameScreen(controller: controller, startIndex: GameController.dailyStart)))
+              SizedBox(
+                height: 20,
+                child: _showSub
+                    ? TweenAnimationBuilder<double>(
+                        tween: Tween(begin: 0, end: 1),
+                        duration: const Duration(milliseconds: 1600),
+                        curve: Curves.easeIn,
+                        builder: (context, t, child) => Opacity(opacity: t, child: child),
+                        child: Text('루네아의 봉인을 풀다', style: TextStyle(fontSize: 14, color: ink.withAlpha(170), letterSpacing: 4)),
+                      )
                     : null,
+              ),
+              const Spacer(flex: 2),
+              // 진입 점. 캠페인을 다 풀면 오른쪽에 작은 해(오늘의 봉인)가 하나 더 생긴다.
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  _DotButton(label: '유물 보러 가기', onTap: _go, child: AnimatedBuilder(animation: _pulse, builder: (context, _) => CustomPaint(painter: _PulseDotPainter(_pulse.value)))),
+                  if (store.campaignDone) ...[
+                    const SizedBox(width: 12),
+                    _DotButton(label: '오늘의 봉인', onTap: _daily, child: const CustomPaint(painter: _SunPainter())),
+                  ],
+                ],
+              ),
+              SizedBox(
+                height: 22,
+                child: AnimatedOpacity(
+                  opacity: _showTapHint ? 1 : 0,
+                  duration: const Duration(milliseconds: 400),
+                  child: Text('누르기', style: TextStyle(fontSize: 11, color: ink.withAlpha(90), letterSpacing: 3)),
+                ),
               ),
               const Spacer(),
             ],
@@ -58,45 +134,68 @@ class TitleScreen extends StatelessWidget {
   }
 }
 
-class _MenuButton extends StatelessWidget {
+class _DotButton extends StatelessWidget {
   final String label;
-  final bool primary;
-  final VoidCallback? onTap;
-  const _MenuButton({required this.label, this.primary = false, required this.onTap});
+  final VoidCallback onTap;
+  final Widget child;
+  const _DotButton({required this.label, required this.onTap, required this.child});
 
   @override
   Widget build(BuildContext context) {
-    final enabled = onTap != null;
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 40),
-      child: SizedBox(
-        width: double.infinity,
-        height: 50,
-        child: primary
-            ? FilledButton(
-                onPressed: onTap,
-                style: FilledButton.styleFrom(
-                  backgroundColor: gold,
-                  foregroundColor: const Color(0xFF15111F),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
-                  textStyle: const TextStyle(fontSize: 16, letterSpacing: 1),
-                ),
-                child: Text(label),
-              )
-            : OutlinedButton(
-                onPressed: onTap,
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: ink,
-                  disabledForegroundColor: ink.withAlpha(90),
-                  side: BorderSide(color: ink.withAlpha(enabled ? 90 : 35)),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
-                  textStyle: const TextStyle(fontSize: 14, letterSpacing: 0.5),
-                ),
-                child: Text(label, overflow: TextOverflow.ellipsis),
-              ),
+    return Semantics(
+      button: true,
+      label: label,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: SizedBox(width: 56, height: 56, child: child),
       ),
     );
   }
+}
+
+/// 맥동하는 점: 가운데 점과 퍼져 나가며 옅어지는 고리.
+class _PulseDotPainter extends CustomPainter {
+  final double t;
+  const _PulseDotPainter(this.t);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final c = size.center(Offset.zero);
+    canvas.drawCircle(c, 4, Paint()..color = gold);
+    canvas.drawCircle(
+        c,
+        6 + 12 * t,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.2
+          ..color = gold.withAlpha((150 * (1 - t)).round()));
+  }
+
+  @override
+  bool shouldRepaint(covariant _PulseDotPainter old) => old.t != t;
+}
+
+/// 작은 해: 오늘의 봉인.
+class _SunPainter extends CustomPainter {
+  const _SunPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final c = size.center(Offset.zero);
+    final p = Paint()
+      ..color = gold.withAlpha(210)
+      ..strokeWidth = 1.4
+      ..strokeCap = StrokeCap.round;
+    canvas.drawCircle(c, 3.2, p);
+    for (var k = 0; k < 8; k++) {
+      final a = k * math.pi / 4;
+      canvas.drawLine(c + Offset(math.cos(a), math.sin(a)) * 6, c + Offset(math.cos(a), math.sin(a)) * 9, p);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _SunPainter old) => false;
 }
 
 /// 타이틀 문양: 앱 아이콘과 같은 구도. 위 룬이 깨지며 선을 타고 아래 두 룬으로 힘이 퍼진다.

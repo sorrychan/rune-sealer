@@ -79,4 +79,10 @@ class Sfx {
   }
 
   static void ui() => tone(600, 0.05, gain: 0.03);
+
+  /// 닫힌 판을 길게 눌러 바로 열 때.
+  static void unlock() {
+    tone(784, 0.25, gain: 0.05);
+    _h(HapticFeedback.mediumImpact);
+  }
 }

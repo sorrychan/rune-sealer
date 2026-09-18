@@ -1,7 +1,10 @@
 /// 게임 화면. 보드는 CustomPaint 하나, 버튼과 설명 카드는 일반 위젯.
 ///
 /// 입력 규칙: 손을 14px 이상 움직이면 드래그(선 끊기), 아니면 탭(룬 깨기).
+/// 보드 위쪽 HUD(남은 탭·끊기·보호막 줄)를 길게 누르면 이 판의 규칙 카드를 다시 본다.
 library;
+
+import 'dart:async';
 
 import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
@@ -12,6 +15,7 @@ import '../levels/hand_levels.dart';
 import 'game_controller.dart';
 import 'game_painter.dart';
 import 'rune_icons.dart';
+import 'sfx.dart';
 import '../app/routes.dart';
 import '../screens/title_screen.dart';
 
@@ -39,6 +43,10 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
   bool _slashing = false;
   bool _shellDragging = false;
   final List<(Offset, double)> _trail = [];
+
+  // HUD 길게 누르기 → 규칙 카드
+  Timer? _hold;
+  bool _held = false;
 
   GameController get g => widget.controller;
 
@@ -74,6 +82,7 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
     g.onChapterEnd = null;
     g.onStageLocked = null;
     g.cancelShellDrag();
+    _hold?.cancel();
     _ticker.dispose();
     super.dispose();
   }
@@ -83,8 +92,18 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
     _pointerId = ev.pointer;
     _start = _lastPos = ev.localPosition;
     _slashing = false;
+    _held = false;
     // 수호 룬 위에서 시작한 제스처는 껍데기 끌기, 그 밖은 탭 또는 선 끊기
     _shellDragging = g.beginShellDrag(ev.localPosition.dx, ev.localPosition.dy);
+    // 보드 위쪽(HUD)을 길게 누르면 규칙 카드
+    if (!_shellDragging && ev.localPosition.dy < g.oy) {
+      _hold = Timer(const Duration(milliseconds: 450), () {
+        if (_pointerId != ev.pointer || _slashing || !mounted) return;
+        _held = true;
+        Sfx.ui();
+        g.showHelp();
+      });
+    }
     _trail
       ..clear()
       ..add((ev.localPosition, g.time));
@@ -98,7 +117,10 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
       _lastPos = pos;
       return;
     }
-    if (!_slashing && (pos - _start!).distance > 14) _slashing = true;
+    if (!_slashing && (pos - _start!).distance > 14) {
+      _slashing = true;
+      _hold?.cancel();
+    }
     if (_slashing) {
       _trail.add((pos, g.time));
       g.slash(_lastPos!.dx, _lastPos!.dy, pos.dx, pos.dy);
@@ -108,6 +130,7 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
 
   void _up(PointerEvent ev) {
     if (ev.pointer != _pointerId) return;
+    _hold?.cancel();
     if (_shellDragging) {
       if (ev is PointerCancelEvent) {
         g.cancelShellDrag();
@@ -115,7 +138,7 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
         g.endShellDrag(ev.localPosition.dx, ev.localPosition.dy);
       }
       _shellDragging = false;
-    } else if (!_slashing) {
+    } else if (!_slashing && !_held) {
       g.tapAt(_start!.dx, _start!.dy);
     }
     _pointerId = null;
@@ -203,8 +226,7 @@ class _ControlBar extends StatelessWidget {
             const SizedBox(width: 22),
           ],
           _RoundButton(icon: Icons.refresh_rounded, label: '다시 하기', onTap: g.restart),
-          const SizedBox(width: 22),
-          _RoundButton(icon: Icons.question_mark_rounded, label: '규칙 보기', onTap: g.showHelp),
+          // 규칙 카드는 HUD를 길게 눌러 다시 본다 (버튼 없음)
           if (!g.isTutorial) ...[
             const SizedBox(width: 22),
             _HintButton(g: g),
@@ -336,7 +358,7 @@ class _RoundButton extends StatelessWidget {
   }
 }
 
-/// 규칙 설명 카드. 새 규칙이 처음 나오는 레벨에서만 자동으로 열리고, ? 버튼으로 다시 볼 수 있다.
+/// 규칙 설명 카드. 새 규칙이 처음 나오는 레벨에서만 자동으로 열리고, HUD를 길게 눌러 다시 볼 수 있다.
 class _MechanicCard extends StatelessWidget {
   final GameController g;
   const _MechanicCard({required this.g});
