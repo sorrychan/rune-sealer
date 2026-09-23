@@ -125,3 +125,7 @@ app.*.symbols
 tools/levelgen/solver
 tools/levelgen/out/*.png
 __pycache__/
+
+# levelgen: 빌드한 C 솔버와 metrics 결과
+/tools/levelgen/solver
+/tools/levelgen/metrics/out/

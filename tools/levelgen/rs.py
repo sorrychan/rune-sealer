@@ -2,6 +2,10 @@
 import math
 M = 0xFFFFFFFF
 SEAL, CURSE, SHIELD, DEFLECT, WARDEN, PURIFIER = 'seal', 'curse', 'shield', 'deflect', 'warden', 'purifier'
+# 실험용 승리 조건 모드(HANDOFF 12-2). 기본 'all' = 봉인 룬을 모두 깬다(지금 규칙).
+# 'core' = 핵(CORE)이 hp만큼 힘을 받으면 이긴다. 핵은 누를 수 없고 보호막을 씌울 수 없으며 힘을 퍼뜨리지 않는다.
+# 굴절된 보라색 힘은 봉인 룬에만 가므로 핵에 닿지 않는다. Dart·C 엔진에는 아직 없다.
+CORE = 'core'
 INERT = (WARDEN, PURIFIER)
 
 def hash_string(s):
@@ -58,9 +62,10 @@ def dist_to_seg(qx, qy, ax, ay, bx, by):
     return math.sqrt((qx - px) ** 2 + (qy - py) ** 2)
 
 class World:
-    def __init__(s, level):
+    def __init__(s, level, goal='all'):
         n = level.nodes
         s.level = level
+        s.goal = goal
         s.hp = [o.hp for o in n]
         s.broken = [False] * len(n)
         s.sh = [o.shield if o.type == SHIELD else 1 if o.type == DEFLECT else 0 for o in n]
@@ -85,7 +90,7 @@ class World:
 
     def add_shell(s, i):
         n = s.level.nodes[i]
-        if n.is_inert or (s.is_seal_at(i) and s.broken[i]) or s.shell[i] >= 3: return False
+        if n.is_inert or n.type == CORE or (s.is_seal_at(i) and s.broken[i]) or s.shell[i] >= 3: return False
         s.shell[i] += 1; return True
 
     def cut_edge(s, k):
@@ -158,12 +163,14 @@ class World:
         elif t == DEFLECT:
             if curse or s.sh[i] <= 0: return
             s.sh[i] -= 1; s.emit_from(i, True, via)
+        elif t == CORE:
+            if not curse and s.hp[i] > 0: s.hp[i] -= 1
 
     def fail(s): s.failed = True; s.queue.clear()
 
     def tap(s, i):
         if s.is_curse_like_at(i): s.fail(); return True
-        if s.type_of(i) == DEFLECT or s.level.nodes[i].is_inert or s.broken[i]: return False
+        if s.type_of(i) in (DEFLECT, CORE) or s.level.nodes[i].is_inert or s.broken[i]: return False
         s.hit(i, False, -1); return True
 
     def run(s):
@@ -182,21 +189,35 @@ class World:
     @property
     def solved(s):
         if s.failed or s.queue: return False
+        if s.goal == 'core': return all(s.hp[i] <= 0 for i, o in enumerate(s.level.nodes) if o.type == CORE)
         return all(s.broken[i] for i in range(len(s.level.nodes)) if s.is_seal_at(i))
 
 class Budget(Exception): pass
 
-def solve(level, max_taps, max_cuts, budget=200000, max_shells=0):
+def tap_targets(level):
     n = level.nodes
     has_pur = any(o.type == PURIFIER for o in n)
-    seals = [i for i, o in enumerate(n) if o.is_seal or (has_pur and o.curse_like)]
+    return [i for i, o in enumerate(n) if o.is_seal or (has_pur and o.curse_like)]
+
+def cut_candidates(level, goal='all'):
+    """끊어 볼 선. 'all'에서는 특수 룬에 닿는 선만(봉인끼리 선은 끊어도 손해), 'core'에서는 힘이 지날 수 있는 모든 선."""
+    n = level.nodes
     cands = []
     for k, e in enumerate(level.edges):
         if e.cursed: continue
         na, nb = n[e.a], n[e.b]
+        if goal == 'core':
+            if na.is_inert or nb.is_inert: continue
+            cands.append(k); continue
         if (na.is_seal or na.is_inert) and (nb.is_seal or nb.is_inert): continue
         if e.directed and na.curse_like and nb.is_seal: continue
         cands.append(k)
+    return cands
+
+def prep_list(level, max_cuts, max_shells=0, goal='all'):
+    """준비 동작(끊기 부분집합 × 보호막 중복조합 × 정화 출발) 목록. solve·solver.c 와 같은 순서."""
+    n = level.nodes
+    cands = cut_candidates(level, goal)
     subsets = []
     def rs(start, cur):
         subsets.append(list(cur))
@@ -204,7 +225,7 @@ def solve(level, max_taps, max_cuts, budget=200000, max_shells=0):
         for i in range(start, len(cands)):
             cur.append(cands[i]); rs(i + 1, cur); cur.pop()
     rs(0, [])
-    targets = [i for i, o in enumerate(n) if not o.is_inert]
+    targets = [i for i, o in enumerate(n) if not o.is_inert and o.type != CORE]
     shell_sets = []
     def rsh(start, cur):
         shell_sets.append(list(cur))
@@ -223,25 +244,35 @@ def solve(level, max_taps, max_cuts, budget=200000, max_shells=0):
     rl(0, [])
     preps = [(cs, ss, ls) for cs in subsets for ss in shell_sets for ls in launch_sets]
     preps.sort(key=lambda p: (len(p[0]) + len(p[1]) + len(p[2]) // 2, len(p[1]), len(p[2]), p[0], p[1], p[2]))
+    return preps
+
+def run_plan(level, prep, taps, goal='all'):
+    """준비 동작 뒤 탭을 차례로 두고 풀렸는가."""
+    cs, ss, ls = prep
+    w = World(level, goal)
+    for k in cs: w.cut[k] = True
+    for i in ss:
+        if not w.add_shell(i): return False
+    for j in range(0, len(ls), 2):
+        w.now = 0.0
+        if not w.launch(ls[j], ls[j + 1]): return False
+        w.run()
+        if w.failed: return False
+    for t in taps:
+        w.now = 0.0
+        if not w.tap(t): return False
+        w.run()
+        if w.failed: return False
+    return w.solved
+
+def solve(level, max_taps, max_cuts, budget=200000, max_shells=0, goal='all', stats=None):
+    """stats(dict)를 주면 시험 횟수(used)와 예산 초과 여부(budget_hit)를 적는다."""
+    seals = tap_targets(level)
+    preps = prep_list(level, max_cuts, max_shells, goal)
     used = [0]
     def test(prep, taps):
         used[0] += 1
-        cs, ss, ls = prep
-        w = World(level)
-        for k in cs: w.cut[k] = True
-        for i in ss:
-            if not w.add_shell(i): return False
-        for j in range(0, len(ls), 2):
-            w.now = 0.0
-            if not w.launch(ls[j], ls[j + 1]): return False
-            w.run()
-            if w.failed: return False
-        for t in taps:
-            w.now = 0.0
-            if not w.tap(t): return False
-            w.run()
-            if w.failed: return False
-        return w.solved
+        return run_plan(level, prep, taps, goal)
     for k in range(1, max_taps + 1):
         for cs in preps:
             cur = []; found = [None]
@@ -254,6 +285,7 @@ def solve(level, max_taps, max_cuts, budget=200000, max_shells=0):
                 while i < len(seals) and found[0] is None:
                     cur.append(seals[i]); rec(i); cur.pop(); i += 1
             rec(0)
+            if stats is not None: stats['used'] = used[0]; stats['budget_hit'] = used[0] > budget
             if found[0] is not None: return (k, len(cs[0]), cs[0], found[0], cs[1], cs[2])
             if used[0] > budget: return None
     return None
