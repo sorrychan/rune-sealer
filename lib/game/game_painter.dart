@@ -277,7 +277,7 @@ class GamePainter extends CustomPainter {
   void _energies(Canvas c) {
     final R = g.runeRadius;
     for (final q in g.world.queue) {
-      final k = math.min(1.0, (g.clock - q.start) / g.world.len[q.edge]);
+      final k = math.min(1.0, (g.clock - q.start) / q.duration);
       if (k < 0) continue;
       final na = g.level.nodes[q.from], nb = g.level.nodes[q.to];
       final pos = Offset(g.px(na.x + (nb.x - na.x) * k), g.py(na.y + (nb.y - na.y) * k));
@@ -341,8 +341,8 @@ class GamePainter extends CustomPainter {
       switch (g.world.typeOf(i)) {
         case RuneType.purifier:
           final gone = g.world.spent[i];
-          final walking = g.world.walkTarget[i] >= 0;
-          if (!gone && !walking) {
+          final dragging = g.orbDrag == i;
+          if (!gone && !dragging) {
             g.atlas.drawGlow(c, GlowColor.mint, Offset.zero, R * 1.5, 0.16 + 0.05 * math.sin(g.time * 2.4));
             // 걸을 길: 다음 룬 쪽으로 옅은 점 셋
             var prev = pos;
@@ -362,8 +362,8 @@ class GamePainter extends CustomPainter {
             ..lineTo(-R * .7, R * .45)
             ..close();
           c.drawPath(tri, fill..color = const Color(0xFF10201C));
-          c.drawPath(tri, stroke..color = _a(mint, gone ? 0.25 : (walking ? 0.5 : 1))..strokeWidth = 1.8);
-          if (!gone && !walking) c.drawCircle(Offset(0, R * 0.05), R * 0.2, Paint()..color = _a(mint, 0.9));
+          c.drawPath(tri, stroke..color = _a(mint, gone ? 0.25 : (dragging ? 0.5 : 1))..strokeWidth = 1.8);
+          if (!gone && !dragging) c.drawCircle(Offset(0, R * 0.05), R * 0.2, Paint()..color = _a(mint, 0.9));
         case RuneType.curse:
         case RuneType.shield:
           g.atlas.drawGlow(c, GlowColor.red, Offset.zero, R * 1.5, 0.14 + 0.05 * math.sin(g.time * 2.5) + v.cursed * 0.4 + v.flash * 0.2);
@@ -446,14 +446,28 @@ class GamePainter extends CustomPainter {
       }
       c.restore();
     }
-    // 걷는 중인 정화 룬: 민트빛 구슬. 한 번 더 누르면 다음 룬에서 터진다
-    for (var p = 0; p < g.level.nodes.length; p++) {
-      if (!g.level.nodes[p].isPurifier) continue;
-      final wp = g.walkerPos(p);
-      if (wp == null) continue;
+    // 끌고 있는 정화 구슬: 경로, 놓으면 터질 룬과 거기서 정화될 붉은 선·저주 룬
+    final wp = g.orbPos;
+    if (wp != null) {
+      final p = g.orbDrag;
+      final stops = g.orbStops(p);
+      for (var j = 0; j + 1 < stops.length; j++) {
+        c.drawLine(stops[j], stops[j + 1], stroke..color = _a(mint, 0.22)..strokeWidth = 2);
+      }
+      if (g.orbSlot > 0) {
+        final at = g.level.nodes[p].path[g.orbSlot - 1];
+        final w = g.world;
+        for (final k in w.inc[at]) {
+          final ed = g.level.edges[k];
+          if (w.cursed[k]) c.drawLine(_p(g.level.nodes[ed.a]), _p(g.level.nodes[ed.b]), stroke..color = _a(mint, 0.5)..strokeWidth = 3);
+          final o = ed.other(at);
+          if (w.isCurseLikeAt(o)) c.drawCircle(_p(g.level.nodes[o]), R * 1.1, stroke..color = _a(mint, 0.55)..strokeWidth = 1.6);
+        }
+        if (w.isCurseLikeAt(at)) c.drawCircle(stops[g.orbSlot], R * 1.1, stroke..color = _a(mint, 0.55)..strokeWidth = 1.6);
+        c.drawCircle(stops[g.orbSlot], R * (1.3 + 0.08 * math.sin(g.time * 8)), stroke..color = _a(mint, 0.85)..strokeWidth = 2);
+      }
       g.atlas.drawGlow(c, GlowColor.mint, wp, R * 1.6, 0.5);
       c.drawCircle(wp, R * 0.42, Paint()..color = _a(mint, 0.95));
-      c.drawCircle(wp, R * (0.7 + 0.15 * math.sin(g.time * 8)), stroke..color = _a(mint, 0.6)..strokeWidth = 1.5);
     }
   }
 

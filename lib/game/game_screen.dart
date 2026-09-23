@@ -45,6 +45,7 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
   Offset? _start, _lastPos;
   bool _slashing = false;
   bool _shellDragging = false;
+  bool _orbDragging = false;
   final List<(Offset, double)> _trail = [];
 
   // HUD 길게 누르기 → 규칙 카드
@@ -108,6 +109,7 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
     g.onChapterEnd = null;
     g.onStageLocked = null;
     g.cancelShellDrag();
+    g.cancelOrbDrag();
     _hold?.cancel();
     if (_timings != null) SchedulerBinding.instance.removeTimingsCallback(_timings!);
     _ticker.dispose();
@@ -120,10 +122,11 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
     _start = _lastPos = ev.localPosition;
     _slashing = false;
     _held = false;
-    // 수호 룬 위에서 시작한 제스처는 껍데기 끌기, 그 밖은 탭 또는 선 끊기
+    // 수호 룬 위에서 시작한 제스처는 껍데기 끌기, 정화 룬 위는 구슬 끌기, 그 밖은 탭 또는 선 끊기
     _shellDragging = g.beginShellDrag(ev.localPosition.dx, ev.localPosition.dy);
+    _orbDragging = !_shellDragging && g.beginOrbDrag(ev.localPosition.dx, ev.localPosition.dy);
     // 보드 위쪽(HUD)을 길게 누르면 규칙 카드
-    if (!_shellDragging && ev.localPosition.dy < g.oy) {
+    if (!_shellDragging && !_orbDragging && ev.localPosition.dy < g.oy) {
       _hold = Timer(const Duration(milliseconds: 450), () {
         if (_pointerId != ev.pointer || _slashing || !mounted) return;
         _held = true;
@@ -141,6 +144,11 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
     final pos = ev.localPosition;
     if (_shellDragging) {
       g.moveShellDrag(pos.dx, pos.dy);
+      _lastPos = pos;
+      return;
+    }
+    if (_orbDragging) {
+      g.moveOrbDrag(pos.dx, pos.dy);
       _lastPos = pos;
       return;
     }
@@ -165,6 +173,13 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
         g.endShellDrag(ev.localPosition.dx, ev.localPosition.dy);
       }
       _shellDragging = false;
+    } else if (_orbDragging) {
+      if (ev is PointerCancelEvent) {
+        g.cancelOrbDrag();
+      } else {
+        g.endOrbDrag(ev.localPosition.dx, ev.localPosition.dy);
+      }
+      _orbDragging = false;
     } else if (!_slashing && !_held) {
       g.tapAt(_start!.dx, _start!.dy);
     }

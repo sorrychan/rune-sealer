@@ -122,6 +122,26 @@ void main() {
     expect(w2.cursed[3], true);
   });
 
+  test('정화 룬: 끌어서 바로 터뜨리기(purifyAt)는 걸어서 그 순번에서 터진 것과 같다', () {
+    for (final L in handLevels.where((l) => l.nodes.any((o) => o.isPurifier))) {
+      for (var p = 0; p < L.nodes.length; p++) {
+        if (!L.nodes[p].isPurifier) continue;
+        for (var at = 0; at < L.nodes[p].path.length; at++) {
+          final walked = World(L), dropped = World(L);
+          expect(walked.launch(p, at), true);
+          walked.step(double.infinity);
+          expect(dropped.purifyAt(p, at), true);
+          expect(dropped.queue, isEmpty);
+          expect(dropped.cursed, walked.cursed, reason: '$p@$at');
+          expect(dropped.purified, walked.purified, reason: '$p@$at');
+          expect(dropped.hp, walked.hp, reason: '$p@$at');
+          expect(dropped.spent, walked.spent, reason: '$p@$at');
+          expect(dropped.purifyAt(p, at), false, reason: '한 번만 쓸 수 있다');
+        }
+      }
+    }
+  });
+
   test('정화 룬: 터진 자리에 닿은 저주는 봉인 룬이 되어 깨야 한다', () {
     final L = handLevels.where((l) => l.lesson == 'purify').elementAt(2);
     final w = World(L);

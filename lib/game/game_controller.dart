@@ -103,6 +103,15 @@ class GameController extends ChangeNotifier implements WorldFx {
   /// 끌고 있는 보호막 껍데기의 화면 위치. null이면 끌고 있지 않다.
   Offset? shellDrag;
 
+  /// 끌고 있는 정화 룬. -1이면 끌고 있지 않다.
+  int orbDrag = -1;
+
+  /// 구슬이 붙은 칸. 0은 출발점(놓으면 취소), j는 경로의 j-1번째 룬(놓으면 거기서 터진다).
+  int orbSlot = 0;
+
+  /// 그려지는 구슬 위치(칸 단위). [orbSlot]을 경로를 따라 부드럽게 따라간다.
+  double orbShown = 0;
+
   /// 이번 판을 실패·다시 하기 없이 풀고 있는가 ("완벽" 기록 조건).
   bool _cleanRun = true;
 
@@ -192,6 +201,7 @@ class GameController extends ChangeNotifier implements WorldFx {
     attemptsLeft = st0 == null ? -1 : store.attemptsLeft(st0);
     attemptShowT = attemptsMax > 0 && attemptsLeft < attemptsMax ? 2.5 : 0;
     shellDrag = null;
+    orbDrag = -1;
     _clearHint();
     _doneTaps.clear();
     _doneShells.clear();
@@ -299,31 +309,12 @@ class GameController extends ChangeNotifier implements WorldFx {
   /// 탭 (드래그 없이 손을 뗐을 때)
   void tapAt(double x, double y) {
     if (cardOpen || state != PlayState.play) return;
-    // 걷는 중인 정화 룬을 누르면 다음 룬에서 터진다
-    final wp = _walkerAt(x, y);
-    if (wp >= 0) {
-      idleT = 0;
-      if (world.explodeNext(wp)) {
-        vis[wp].flash = 1;
-        Sfx.ui();
-      }
-      return;
-    }
     final i = nodeAt(x, y);
     if (i < 0) return;
     final t = world.typeOf(i); // 정화된 저주는 봉인 룬
     idleT = 0;
-    if (t == RuneType.purifier) {
-      world.now = clock;
-      if (world.launch(i)) {
-        vis[i].flash = 1;
-        _clearHint();
-        Sfx.ui();
-      } else {
-        vis[i].wob = 1;
-        Sfx.denied();
-      }
-    } else if (t == RuneType.deflect || t == RuneType.warden) {
+    if (t == RuneType.purifier || t == RuneType.deflect || t == RuneType.warden) {
+      // 정화 룬은 끌어서 쓴다 (beginOrbDrag)
       vis[i].wob = 1;
     } else if (t == RuneType.seal && world.broken[i]) {
       // 이미 깨진 룬
@@ -380,33 +371,69 @@ class GameController extends ChangeNotifier implements WorldFx {
     }
   }
 
-  // ── 정화 룬 ──
-  /// 걷는 중인 정화 룬 [p]의 화면 위치. 걷고 있지 않으면 null.
-  Offset? walkerPos(int p) {
-    for (final ev in world.queue) {
-      if (ev.walker != p) continue;
-      final k = ((clock - ev.start) / world.len[ev.edge]).clamp(0.0, 1.0).toDouble();
-      final a = level.nodes[ev.from], b = level.nodes[ev.to];
-      return Offset(px(a.x + (b.x - a.x) * k), py(a.y + (b.y - a.y) * k));
+  // ── 정화 룬 구슬 끌기 ──
+  /// 포인터가 아직 쓰지 않은 정화 룬 위에서 내려왔으면 true (이 제스처는 선 끊기가 아니다).
+  /// 힘이 흐르는 동안에는 보낼 수 없다. 솔버처럼 정화는 힘이 멎은 상태에서만 일어난다.
+  bool beginOrbDrag(double x, double y) {
+    if (cardOpen || state != PlayState.play) return false;
+    final i = nodeAt(x, y);
+    if (i < 0 || !level.nodes[i].isPurifier || world.spent[i]) return false;
+    idleT = 0;
+    if (world.queue.isNotEmpty) {
+      vis[i].wob = 1;
+      Sfx.denied();
+    } else {
+      orbDrag = i;
+      orbSlot = 0;
+      orbShown = 0;
     }
-    return null;
+    return true;
   }
 
-  /// (x, y) 근처에서 걷는 중인 정화 룬. 없으면 -1.
-  int _walkerAt(double x, double y) {
-    var best = -1;
-    var bd = hitRadius;
-    for (var p = 0; p < level.nodes.length; p++) {
-      if (!level.nodes[p].isPurifier || world.walkTarget[p] < 0) continue;
-      final pos = walkerPos(p);
-      if (pos == null) continue;
-      final d = (pos - Offset(x, y)).distance;
+  /// 구슬 경로의 칸들: 출발점(정화 룬) 다음에 경로의 룬들.
+  List<Offset> orbStops(int p) => [
+        Offset(px(level.nodes[p].x), py(level.nodes[p].y)),
+        for (final q in level.nodes[p].path) Offset(px(level.nodes[q].x), py(level.nodes[q].y)),
+      ];
+
+  /// 구슬을 손가락에서 가장 가까운 경로 위 칸에 붙인다.
+  void moveOrbDrag(double x, double y) {
+    if (orbDrag < 0) return;
+    final stops = orbStops(orbDrag);
+    final f = Offset(x, y);
+    var bd = double.infinity;
+    for (var j = 0; j + 1 < stops.length; j++) {
+      final a = stops[j], ab = stops[j + 1] - a;
+      final t = (((f - a).dx * ab.dx + (f - a).dy * ab.dy) / ab.distanceSquared).clamp(0.0, 1.0);
+      final d = (a + ab * t - f).distance;
       if (d < bd) {
         bd = d;
-        best = p;
+        orbSlot = t < 0.5 ? j : j + 1;
       }
     }
-    return best;
+  }
+
+  /// 놓은 칸에서 바로 터진다. 출발점이면 취소.
+  void endOrbDrag(double x, double y) {
+    if (orbDrag < 0) return;
+    moveOrbDrag(x, y);
+    final p = orbDrag;
+    orbDrag = -1;
+    if (cardOpen || state != PlayState.play || orbSlot == 0) return;
+    if (world.purifyAt(p, orbSlot - 1)) {
+      _clearHint();
+      idleT = 0;
+    }
+  }
+
+  void cancelOrbDrag() => orbDrag = -1;
+
+  /// 그려지는 구슬의 화면 위치. 끌고 있지 않으면 null.
+  Offset? get orbPos {
+    if (orbDrag < 0) return null;
+    final stops = orbStops(orbDrag);
+    final j = math.min(stops.length - 2, orbShown.floor());
+    return Offset.lerp(stops[j], stops[j + 1], orbShown - j);
   }
 
   // ── 보호막 껍데기 끌기 ──
@@ -645,6 +672,7 @@ class GameController extends ChangeNotifier implements WorldFx {
     _lastFailed = true;
     _cleanRun = false;
     shellDrag = null;
+    orbDrag = -1;
     // 시도 소모. 도입 판은 무제한, 데일리는 아직 기록하지 않는다.
     final st = stage;
     if (st != null && attemptsMax > 0) {
@@ -700,6 +728,8 @@ class GameController extends ChangeNotifier implements WorldFx {
       v.cursed = math.max(0, v.cursed - dt);
       v.vring = math.max(0, v.vring - dt * 1.4);
     }
+    // 구슬은 붙은 칸을 경로를 따라 70ms 남짓에 따라잡는다
+    if (orbDrag >= 0) orbShown += (orbSlot - orbShown) * (1 - math.exp(-dt / 0.025));
     for (final ev in edgeVis) {
       ev.purT = math.max(0, ev.purT - dt * 1.2);
       ev.cutT = math.max(0, ev.cutT - dt * 1.6);
@@ -717,7 +747,7 @@ class GameController extends ChangeNotifier implements WorldFx {
       // 이동 중인 힘의 옅은 꼬리 (2프레임에 1개)
       if ((time * 60).floor().isEven) {
         for (final q in world.queue) {
-          final k = math.min(1.0, (clock - q.start) / world.len[q.edge]);
+          final k = math.min(1.0, (clock - q.start) / q.duration);
           final na = level.nodes[q.from], nb = level.nodes[q.to];
           final x = px(na.x + (nb.x - na.x) * k), y = py(na.y + (nb.y - na.y) * k);
           particles.emit(x, y, 1, q.curse ? GlowColor.violet : GlowColor.gold, 8, runeRadius * 0.2, 0.3);

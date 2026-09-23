@@ -32,6 +32,9 @@ class EnergyEvent {
   });
 
   bool get isWalk => walker >= 0;
+
+  /// 출발에서 도착까지 걸리는 시간.
+  double get duration => t - start;
 }
 
 /// 화면 연출 훅. 솔버는 null을 넘긴다.
@@ -262,6 +265,22 @@ class World {
     if (!node.isPurifier || spent[p] || walkTarget[p] >= 0 || node.path.isEmpty) return false;
     explodeAt[p] = explode < 0 || explode >= node.path.length ? node.path.length - 1 : explode;
     _walkStep(p, p, 0);
+    return true;
+  }
+
+  /// 정화 룬 [p]를 경로 순번 [at]에서 바로 터뜨린다(게임의 끌기 입력).
+  /// 걷지 않을 뿐 [launch]로 보내 끝까지 걸린 것과 결과가 같다.
+  bool purifyAt(int p, int at) {
+    final node = level.nodes[p];
+    if (!node.isPurifier || spent[p] || walkTarget[p] >= 0 || at < 0 || at >= node.path.length) return false;
+    explodeAt[p] = at;
+    var from = p;
+    for (var i = 0; i <= at; i++) {
+      // 경로가 선을 따르지 않으면(데이터 오류) 걸음과 마찬가지로 그 자리에서 터진다
+      if (_edgeBetween(from, node.path[i]) < 0) break;
+      from = node.path[i];
+    }
+    _explode(p, from);
     return true;
   }
 
