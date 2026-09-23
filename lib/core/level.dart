@@ -112,6 +112,13 @@ extension PhaseTrack on Phase {
   bool get isMain => this != Phase.deep;
 }
 
+/// 게임에서 최소 탭([Level.taps])에 더해 주는 여유 탭. 여유 안에서 풀면 해독, 최소 탭으로 풀면 완벽.
+/// 도입·익히기 +1, 섞기·심화·데일리(null) +2. 끊기·보호막에는 여유가 없다.
+int tapSlack(Phase? phase) => switch (phase) {
+      Phase.intro || Phase.learn => 1,
+      _ => 2,
+    };
+
 class Level {
   final List<RuneNode> nodes;
   final List<Edge> edges;

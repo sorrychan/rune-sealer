@@ -148,16 +148,28 @@ class GamePainter extends CustomPainter {
     c.drawPath(path, p);
     c.restore();
     if (g.winRing > 0) {
+      // 완벽이면 금빛 고리와 네 갈래 별(회로의 완벽 표시와 같은 모양), 여유 탭을 썼으면 은빛 고리만
       final t = math.min(1.0, g.winRing / 1.2);
+      final perfect = g.winPerfect;
       c.drawCircle(
         Offset(cx, cy),
         r0 * (0.3 + t * 0.9),
         Paint()
           ..style = PaintingStyle.stroke
           ..strokeWidth = 2
-          ..color = _a(const Color(0xFFE6C88C), (1 - t) * 0.6),
+          ..color = _a(perfect ? const Color(0xFFE6C88C) : silver, (1 - t) * 0.6),
       );
-      g.atlas.drawGlow(c, GlowColor.gold, Offset(cx, cy), g.boardSize * (0.25 + t * 0.35), (1 - t) * 0.25);
+      g.atlas.drawGlow(c, perfect ? GlowColor.gold : GlowColor.silver, Offset(cx, cy), g.boardSize * (0.25 + t * 0.35), (1 - t) * 0.25);
+      if (perfect) {
+        final a = math.min(1.0, g.winRing / 0.25) * (1 - math.max(0.0, (g.winRing - 1.1) / 0.6)).clamp(0.0, 1.0);
+        final L = g.runeRadius * (0.5 + 0.3 * math.min(1.0, g.winRing / 0.4));
+        final star = Paint()
+          ..color = _a(gold, a)
+          ..strokeWidth = 2.2
+          ..strokeCap = StrokeCap.round;
+        c.drawLine(Offset(cx - L, cy), Offset(cx + L, cy), star);
+        c.drawLine(Offset(cx, cy - L), Offset(cx, cy + L), star);
+      }
     }
   }
 
@@ -601,11 +613,14 @@ class GamePainter extends CustomPainter {
     final ring = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.4;
+    // 탭 눈금: 왼쪽부터 쓴다. 최소 탭만큼은 금색, 여유 탭은 은색 (은색까지 쓰면 완벽이 아니다)
+    final used = g.maxTaps - g.taps;
     for (var i = 0; i < g.maxTaps; i++) {
       final x = size.width / 2 + (i - (g.maxTaps - 1) / 2) * 20 + sx;
-      final on = i < g.taps;
-      c.drawCircle(Offset(x, ty), 5.5, ring..color = on ? gold : _a(gold, 0.22));
-      if (on) c.drawCircle(Offset(x, ty), 2.6, dot..color = gold);
+      final on = i >= used;
+      final col = i < g.parTaps ? gold : silver;
+      c.drawCircle(Offset(x, ty), 5.5, ring..color = on ? _a(col, i < g.parTaps ? 1 : 0.6) : _a(col, 0.22));
+      if (on) c.drawCircle(Offset(x, ty), 2.6, dot..color = _a(col, i < g.parTaps ? 1 : 0.6));
     }
     if (g.maxCuts > 0) {
       final cy = ty + 20;

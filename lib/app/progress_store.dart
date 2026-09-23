@@ -13,10 +13,9 @@ class ProgressStore extends ChangeNotifier {
   SharedPreferences? _prefs;
 
   final Set<String> _cleared = {};
-  final Set<String> _perfect = {};
 
-  /// 깔끔 해독: 실패 2회 이하로 푼 판 (완벽은 실패 0·다시 하기 0·힌트 0).
-  final Set<String> _clean = {};
+  /// 완벽 해독: 최소 탭으로 푼 판 (그 판에서 3단계 힌트를 보지 않고). 한 번 얻으면 지워지지 않는다.
+  final Set<String> _perfect = {};
 
   /// 판별 누적 실패 수와, 이번 시도 묶음에서 쓴 시도 수, 닫힌 판의 열리는 시각(ms).
   final Map<String, int> _fails = {}, _attemptsUsed = {}, _lockedUntil = {};
@@ -24,8 +23,9 @@ class ProgressStore extends ChangeNotifier {
   /// 시도를 다 쓰면 판이 닫혀 있는 시간.
   static const cooldown = Duration(minutes: 3);
 
-  /// 깔끔 해독으로 치는 실패 상한.
-  static const cleanMaxFails = 2;
+  /// 등급 기록의 판. 2 = 여유 탭 도입(완벽 = 최소 탭으로 해독, 깔끔 등급 없앰).
+  /// 그 전에는 탭 수가 최소 해와 같아서 모든 클리어가 최소 탭 클리어였으므로, 옮길 때 클리어한 판을 모두 완벽으로 친다.
+  static const gradeVersion = 2;
   final List<String> seenCards = [];
 
   /// 판별 힌트 사용 횟수 (나중에 토큰·광고 제한을 붙일 자리. 지금은 기록만 한다).
@@ -44,7 +44,6 @@ class ProgressStore extends ChangeNotifier {
     final p = _prefs = await SharedPreferences.getInstance();
     _cleared.addAll(p.getStringList('cleared') ?? const []);
     _perfect.addAll(p.getStringList('perfect') ?? const []);
-    _clean.addAll(p.getStringList('clean') ?? const []);
     _fails.addAll(_readMap(p.getStringList('fails')));
     _attemptsUsed.addAll(_readMap(p.getStringList('attempts')));
     _lockedUntil.addAll(_readMap(p.getStringList('locks')));
@@ -63,6 +62,12 @@ class ProgressStore extends ChangeNotifier {
     if (p.containsKey('maxStage') || p.containsKey('stage')) {
       await p.remove('maxStage');
       await p.remove('stage');
+    }
+    if ((p.getInt('gradeVersion') ?? 1) < gradeVersion) {
+      _perfect.addAll(_cleared);
+      await p.setStringList('perfect', _perfect.toList());
+      await p.remove('clean');
+      await p.setInt('gradeVersion', gradeVersion);
     }
     _applySettings();
   }
@@ -86,12 +91,10 @@ class ProgressStore extends ChangeNotifier {
   // ── 진행 ──
   bool isCleared(StageRef s) => _cleared.contains(s.key);
   bool isPerfect(StageRef s) => _perfect.contains(s.key);
-  bool isClean(StageRef s) => _clean.contains(s.key);
 
   void markCleared(StageRef s, {required bool perfect}) {
     var changed = _cleared.add(s.key);
     if (perfect) changed = _perfect.add(s.key) || changed;
-    if ((_fails[s.key] ?? 0) <= cleanMaxFails) changed = _clean.add(s.key) || changed;
     // 풀었으니 시도 묶음과 잠금은 지운다
     _attemptsUsed.remove(s.key);
     _lockedUntil.remove(s.key);
@@ -100,7 +103,6 @@ class ProgressStore extends ChangeNotifier {
     if (!changed) return;
     _prefs?.setStringList('cleared', _cleared.toList());
     _prefs?.setStringList('perfect', _perfect.toList());
-    _prefs?.setStringList('clean', _clean.toList());
     notifyListeners();
   }
 
@@ -291,14 +293,12 @@ class ProgressStore extends ChangeNotifier {
       final k = campaign[i].key;
       _cleared.remove(k);
       _perfect.remove(k);
-      _clean.remove(k);
       _fails.remove(k);
       _attemptsUsed.remove(k);
       _lockedUntil.remove(k);
     }
     _prefs?.setStringList('cleared', _cleared.toList());
     _prefs?.setStringList('perfect', _perfect.toList());
-    _prefs?.setStringList('clean', _clean.toList());
     _saveMap('fails', _fails);
     _saveMap('attempts', _attemptsUsed);
     _saveMap('locks', _lockedUntil);
@@ -309,7 +309,6 @@ class ProgressStore extends ChangeNotifier {
   Future<void> resetProgress() async {
     _cleared.clear();
     _perfect.clear();
-    _clean.clear();
     _fails.clear();
     _attemptsUsed.clear();
     _lockedUntil.clear();
@@ -320,7 +319,6 @@ class ProgressStore extends ChangeNotifier {
     if (p != null) {
       await p.remove('cleared');
       await p.remove('perfect');
-      await p.remove('clean');
       await p.remove('fails');
       await p.remove('attempts');
       await p.remove('locks');

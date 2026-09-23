@@ -112,8 +112,14 @@ class GameController extends ChangeNotifier implements WorldFx {
   /// 그려지는 구슬 위치(칸 단위). [orbSlot]을 경로를 따라 부드럽게 따라간다.
   double orbShown = 0;
 
-  /// 이번 판을 실패·다시 하기 없이 풀고 있는가 ("완벽" 기록 조건).
-  bool _cleanRun = true;
+  /// 이 판에 들어온 뒤 3단계 힌트(정확한 한 수)를 보지 않았는가. 다시 하기·실패로는 지워지지 않는다.
+  bool _noExactHint = true;
+
+  /// 최소 탭 수. 게임에서 주는 탭은 여기에 [tapSlack]을 더한 [maxTaps]이고, 이만큼으로 풀면 완벽이다.
+  int parTaps = 0;
+
+  /// 방금 푼 판이 완벽 해독인가 (클리어 연출과 기록에 쓴다).
+  bool winPerfect = false;
 
   // ── 힌트 ──
   // 도입(튜토리얼) 판은 잠시 가만히 있으면 길잡이가 저절로 뜬다. 그 밖의 판은 힌트 버튼을 눌러야 하고,
@@ -178,7 +184,7 @@ class GameController extends ChangeNotifier implements WorldFx {
   void start(int i, {bool coldOpen = false}) {
     this.coldOpen = coldOpen;
     _exited = false;
-    _cleanRun = true;
+    _noExactHint = true;
     _lastFailed = false;
     load(i);
   }
@@ -193,7 +199,8 @@ class GameController extends ChangeNotifier implements WorldFx {
     world = World(level, this);
     vis = List.generate(level.nodes.length, (k) => NodeVis(k % 4));
     edgeVis = List.generate(level.edges.length, (_) => EdgeVis());
-    taps = maxTaps = level.taps;
+    parTaps = level.taps;
+    taps = maxTaps = parTaps + tapSlack(stage?.phase);
     cuts = maxCuts = level.cuts;
     shells = maxShells = level.shells;
     final st0 = stage;
@@ -247,13 +254,12 @@ class GameController extends ChangeNotifier implements WorldFx {
   /// 클리어 연출이 끝난 뒤: 기록하고 다음 판 또는 다른 화면으로.
   void _afterWin() {
     final st = stage;
+    _noExactHint = true; // 다음 판은 새로 시작한다
     if (st == null) {
-      _cleanRun = true;
       load(levelIdx + 1); // 데일리: 계속 이어진다
       return;
     }
-    store.markCleared(st, perfect: _cleanRun);
-    _cleanRun = true;
+    store.markCleared(st, perfect: winPerfect);
     final next = levelIdx + 1;
     if (coldOpen && next == coldOpenEnd) {
       coldOpen = false;
@@ -282,7 +288,6 @@ class GameController extends ChangeNotifier implements WorldFx {
   void showHelp() => openCard(mechanicsOf(level), markSeen: false);
 
   void restart() {
-    _cleanRun = false;
     load(levelIdx);
   }
 
@@ -492,6 +497,7 @@ class GameController extends ChangeNotifier implements WorldFx {
     if (!canHint) return;
     if (hintMove != null) {
       if (hintLevel < maxHintLevel) hintLevel++;
+      if (hintLevel >= maxHintLevel) _noExactHint = false; // 정확한 한 수를 본 판은 완벽이 아니다
       idleT = 0;
       Sfx.ui();
       notifyListeners();
@@ -515,7 +521,6 @@ class GameController extends ChangeNotifier implements WorldFx {
       if (token != _hintToken) return; // 그 사이 판이 바뀌었거나 수를 뒀다
       hintBusy = false;
     }
-    _cleanRun = false; // 힌트를 본 판은 "완벽"이 아니다
     final st = stage;
     if (st != null) store.addHintUse(st.key);
     if (result.status == HintStatus.move) {
@@ -670,7 +675,6 @@ class GameController extends ChangeNotifier implements WorldFx {
     failFlash = 1;
     shakeT = 0.3;
     _lastFailed = true;
-    _cleanRun = false;
     shellDrag = null;
     orbDrag = -1;
     // 시도 소모. 도입 판은 무제한, 데일리는 아직 기록하지 않는다.
@@ -689,6 +693,7 @@ class GameController extends ChangeNotifier implements WorldFx {
   }
 
   void _win() {
+    winPerfect = _noExactHint && maxTaps - taps <= parTaps;
     state = PlayState.win;
     stateT = 0;
     winRing = 0.001;
