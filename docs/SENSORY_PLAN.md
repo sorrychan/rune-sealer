@@ -102,6 +102,7 @@
 ## 파일 규격
 
 - 효과음: WAV 44.1kHz 16bit 모노, 앞 무음 제거, 피크 −3dBFS 근처, 같은 계열끼리 체감 음량을 맞춤.
+  - 좌우가 서로 다른 소리(좌우 상관이 낮은 파일, 예: `clear_01`, `ringCrack_01`)는 모노로 합치면 작아지고 울림이 바뀌므로 스테레오로 둔다. 앞 무음은 −60dBFS 아래만 자르고 1ms 페이드인을 넣는다.
 - 배경음: 30~90초 끊김 없는 루프, 스테레오, 효과음보다 한참 작게(−18~−24 LUFS 정도). 용량이 크면 OGG로.
 - 연쇄음을 음마다 따로 둘 경우 `chainStep_1`~`chainStep_5`(낮은 음 → 높은 음).
 - 이름 예: `assets/sfx/common/sealBreak_01.wav`, `assets/sfx/relic3/amb_loop.ogg`, `assets/sfx/relic3/chainStep_1.wav`.
