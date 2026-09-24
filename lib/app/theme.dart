@@ -7,6 +7,7 @@ library;
 import 'package:flutter/material.dart';
 
 import '../game/game_painter.dart' show ink;
+import '../game/sfx.dart';
 
 const bgTop = Color(0xFF231C35);
 const bgBottom = Color(0xFF0D0A15);
@@ -63,7 +64,10 @@ class TopBar extends StatelessWidget {
             IconButton(
               tooltip: '뒤로',
               icon: Icon(Icons.arrow_back_rounded, color: ink.withAlpha(190)),
-              onPressed: () => Navigator.of(context).maybePop(),
+              onPressed: () {
+                Sfx.play(SfxEvent.ui);
+                Navigator.of(context).maybePop();
+              },
             )
           else
             const SizedBox(width: 48),
@@ -74,7 +78,14 @@ class TopBar extends StatelessWidget {
                 style: TextStyle(fontSize: 16, color: ink.withAlpha(220), letterSpacing: 1.5)),
           ),
           if (onSettings != null)
-            IconButton(tooltip: '설정', icon: Icon(Icons.settings_outlined, color: ink.withAlpha(190)), onPressed: onSettings)
+            IconButton(
+              tooltip: '설정',
+              icon: Icon(Icons.settings_outlined, color: ink.withAlpha(190)),
+              onPressed: () {
+                Sfx.play(SfxEvent.ui);
+                onSettings!();
+              },
+            )
           else
             const SizedBox(width: 48),
           const SizedBox(width: 4),

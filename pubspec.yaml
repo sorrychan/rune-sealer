@@ -9,6 +9,7 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  flutter_soloud: ^5.1.2
   shared_preferences: ^2.3.0
 
 dev_dependencies:
@@ -19,3 +20,14 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+
+  # 효과음: assets/sfx/<폴더>/<event>_<nn>.wav (lib/game/sfx.dart). 폴더 선언은 하위 폴더를 포함하지 않아 하나씩 적는다.
+  assets:
+    - assets/sfx/common/
+    - assets/sfx/relic1/
+    - assets/sfx/relic2/
+    - assets/sfx/relic3/
+    - assets/sfx/relic4/
+    - assets/sfx/relic5/
+    - assets/sfx/relic6/
+    - assets/sfx/relic7/

@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../app/progress_store.dart';
 import '../app/theme.dart';
 import '../game/game_painter.dart' show ink, red, gold;
+import '../game/sfx.dart';
 import '../levels/campaign.dart';
 
 /// 개발자 구역 표시. 출시 때 false로.
@@ -82,9 +83,67 @@ class SettingsScreen extends StatelessWidget {
                 note: '해금 조건을 무시합니다. 클리어로 기록하지는 않습니다',
                 trailing: Switch(value: store.devUnlockAll, onChanged: store.setDevUnlockAll),
               ),
+              const _SfxLatencyPad(),
               for (final ch in chapters) _DevChapterRow(store: store, chapter: ch),
               const SizedBox(height: 24),
             ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 소리 지연 확인: 패드에 손가락이 닿는 순간 파일 없이 만든 딸깍을 낸다(햅틱 없음).
+/// 버퍼 크기를 바꿔 가며 손끝과 소리가 붙어 들리는지 본다. 정확히 재려면 다른 기기로 슬로모션 촬영
+/// (안드로이드 저지연 출력은 화면 녹화에 소리가 담기지 않는다).
+class _SfxLatencyPad extends StatelessWidget {
+  const _SfxLatencyPad();
+
+  @override
+  Widget build(BuildContext context) {
+    // 버퍼를 바꾸면 엔진이 다시 시작하며 상태 문구가 바뀐다. 그때 칩 선택도 함께 다시 그린다.
+    return ValueListenableBuilder<String>(
+      valueListenable: Sfx.status,
+      builder: (context, status, _) => Padding(
+        padding: const EdgeInsets.fromLTRB(24, 10, 24, 6),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('소리 지연 확인', style: TextStyle(fontSize: 15, color: ink.withAlpha(230))),
+            const SizedBox(height: 4),
+            Text(status, style: TextStyle(fontSize: 12, color: ink.withAlpha(140))),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 6,
+              children: [
+                for (final n in const [256, 512, 1024, 2048])
+                  OutlinedButton(
+                    onPressed: () => Sfx.init(bufferSize: n),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: n == Sfx.bufferSize ? gold : ink,
+                      side: BorderSide(color: (n == Sfx.bufferSize ? gold : ink).withAlpha(90)),
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      minimumSize: const Size(0, 30),
+                      textStyle: const TextStyle(fontSize: 12),
+                    ),
+                    child: Text('$n'),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Listener(
+              onPointerDown: (_) => Sfx.testClick(),
+              child: Container(
+                height: 96,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  border: Border.all(color: ink.withAlpha(60)),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Text('닿는 순간 딸깍', style: TextStyle(fontSize: 13, color: ink.withAlpha(120))),
+              ),
+            ),
           ],
         ),
       ),
@@ -161,7 +220,10 @@ class _IconToggle extends StatelessWidget {
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           customBorder: const CircleBorder(),
-          onTap: () => onChanged(!on),
+          onTap: () {
+            onChanged(!on);
+            Sfx.play(SfxEvent.ui); // 소리를 켠 직전이면 켜진 소리로, 진동을 켰으면 진동으로 확인된다
+          },
           child: SizedBox(
             width: 56,
             height: 56,

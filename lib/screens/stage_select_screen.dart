@@ -59,6 +59,7 @@ class _StageSelectScreenState extends State<StageSelectScreen> with TickerProvid
 
   void _setFace(Face f) {
     if (f == _face || _flip.isAnimating) return;
+    Sfx.play(SfxEvent.ui);
     _flip.forward(from: 0);
     Future.delayed(_flip.duration! ~/ 2, () {
       if (!mounted) return;
@@ -70,7 +71,7 @@ class _StageSelectScreenState extends State<StageSelectScreen> with TickerProvid
   }
 
   void _denyFace() {
-    Sfx.denied();
+    Sfx.play(SfxEvent.denied);
     _deny.forward(from: 0);
   }
 
@@ -275,20 +276,21 @@ class _StageSelectScreenState extends State<StageSelectScreen> with TickerProvid
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: !open
-              ? Sfx.denied
+              ? () => Sfx.play(SfxEvent.denied)
               : lockedUntil != null
                   ? () {
-                      Sfx.denied();
+                      Sfx.play(SfxEvent.denied);
                       _showHoldGuide();
                     }
                   : () async {
+                      Sfx.play(SfxEvent.ui);
                       final r = await Navigator.of(context).push(fadeRoute(GameScreen(controller: widget.controller, startIndex: i)));
                       if (r == 'locked' && mounted) _showHoldGuide();
                     },
           // 닫힌 판을 길게 누르면 바로 연다 (토큰·광고 보상 자리, 지금은 무료)
           onLongPress: lockedUntil != null
               ? () {
-                  Sfx.unlock();
+                  Sfx.play(SfxEvent.unlock);
                   store.unlockNow(s);
                 }
               : null,

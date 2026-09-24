@@ -135,6 +135,9 @@ class GameController extends ChangeNotifier implements WorldFx {
   int _hintToken = 0;
   final List<int> _doneTaps = [], _doneShells = [], _doneLaunches = [];
 
+  /// 고리 한 겹이 깨진 적 있는 룬. 이 룬이 깨지면 마지막 겹이다(굴절이 씌운 고리 포함).
+  final Set<int> _ringHit = {};
+
   /// 힘이 아직 이동 중이면 힌트를 계산할 수 없다 (결과가 정해지지 않았다).
   bool get canHint => !isTutorial && state == PlayState.play && !cardOpen && !hintBusy && world.queue.isEmpty;
 
@@ -197,6 +200,7 @@ class GameController extends ChangeNotifier implements WorldFx {
     store.setLastStage(levelIdx);
     level = levelAt(levelIdx);
     world = World(level, this);
+    Sfx.setTheme(relic: stage?.chapter.id ?? 0, erode: stage?.face == Face.erode);
     vis = List.generate(level.nodes.length, (k) => NodeVis(k % 4));
     edgeVis = List.generate(level.edges.length, (_) => EdgeVis());
     parTaps = level.taps;
@@ -213,6 +217,7 @@ class GameController extends ChangeNotifier implements WorldFx {
     _doneTaps.clear();
     _doneShells.clear();
     _doneLaunches.clear();
+    _ringHit.clear();
     hintNotice = null;
     state = PlayState.play;
     stateT = 0;
@@ -247,7 +252,7 @@ class GameController extends ChangeNotifier implements WorldFx {
     final m = cardQueue.removeAt(0);
     if (_cardMarkSeen) store.markSeen(m);
     if (cardQueue.isEmpty) idleT = 0;
-    Sfx.ui();
+    Sfx.play(SfxEvent.ui);
     notifyListeners();
   }
 
@@ -326,7 +331,7 @@ class GameController extends ChangeNotifier implements WorldFx {
     } else if (t == RuneType.seal && taps <= 0) {
       hudShakeTap = 0.4;
       vis[i].wob = 1;
-      Sfx.denied();
+      Sfx.play(SfxEvent.denied);
     } else {
       if (t == RuneType.seal) {
         taps--;
@@ -351,7 +356,7 @@ class GameController extends ChangeNotifier implements WorldFx {
       if (cuts <= 0) {
         if (hudShakeCut <= 0) {
           hudShakeCut = 0.4;
-          Sfx.denied();
+          Sfx.play(SfxEvent.denied);
         }
         continue;
       }
@@ -359,7 +364,7 @@ class GameController extends ChangeNotifier implements WorldFx {
         // 붉은 선은 끊을 수 없다
         if (hudShakeCut <= 0) {
           edgeVis[k].purT = 0.6;
-          Sfx.denied();
+          Sfx.play(SfxEvent.denied);
           hudShakeCut = 0.4;
         }
         continue;
@@ -372,7 +377,7 @@ class GameController extends ChangeNotifier implements WorldFx {
       ev.cx = ax + (bx - ax) * t;
       ev.cy = ay + (by - ay) * t;
       particles.emit(ev.cx, ev.cy, 8, GlowColor.cyan, boardSize * 0.12, runeRadius * 0.24, 0.45);
-      Sfx.cut();
+      Sfx.play(SfxEvent.cut);
     }
   }
 
@@ -386,7 +391,7 @@ class GameController extends ChangeNotifier implements WorldFx {
     idleT = 0;
     if (world.queue.isNotEmpty) {
       vis[i].wob = 1;
-      Sfx.denied();
+      Sfx.play(SfxEvent.denied);
     } else {
       orbDrag = i;
       orbSlot = 0;
@@ -407,14 +412,19 @@ class GameController extends ChangeNotifier implements WorldFx {
     final stops = orbStops(orbDrag);
     final f = Offset(x, y);
     var bd = double.infinity;
+    var slot = orbSlot;
     for (var j = 0; j + 1 < stops.length; j++) {
       final a = stops[j], ab = stops[j + 1] - a;
       final t = (((f - a).dx * ab.dx + (f - a).dy * ab.dy) / ab.distanceSquared).clamp(0.0, 1.0);
       final d = (a + ab * t - f).distance;
       if (d < bd) {
         bd = d;
-        orbSlot = t < 0.5 ? j : j + 1;
+        slot = t < 0.5 ? j : j + 1;
       }
+    }
+    if (slot != orbSlot) {
+      orbSlot = slot;
+      Sfx.play(SfxEvent.purifierWalk);
     }
   }
 
@@ -451,9 +461,10 @@ class GameController extends ChangeNotifier implements WorldFx {
     if (shells <= 0) {
       hudShakeShell = 0.4;
       vis[i].wob = 1;
-      Sfx.denied();
+      Sfx.play(SfxEvent.denied);
     } else {
       shellDrag = Offset(x, y);
+      Sfx.play(SfxEvent.shellPick);
     }
     return true;
   }
@@ -470,7 +481,7 @@ class GameController extends ChangeNotifier implements WorldFx {
     if (i < 0 || level.nodes[i].isWarden) return;
     if (!world.addShell(i)) {
       vis[i].wob = 1;
-      Sfx.denied();
+      Sfx.play(SfxEvent.denied);
       return;
     }
     shells--;
@@ -480,7 +491,7 @@ class GameController extends ChangeNotifier implements WorldFx {
     vis[i].flash = 0.8;
     final n = level.nodes[i];
     particles.emit(px(n.x), py(n.y), 10, GlowColor.silver, boardSize * 0.16, runeRadius * 0.26, 0.5);
-    Sfx.shell();
+    Sfx.play(SfxEvent.shellPlace);
   }
 
   void cancelShellDrag() => shellDrag = null;
@@ -499,7 +510,7 @@ class GameController extends ChangeNotifier implements WorldFx {
       if (hintLevel < maxHintLevel) hintLevel++;
       if (hintLevel >= maxHintLevel) _noExactHint = false; // 정확한 한 수를 본 판은 완벽이 아니다
       idleT = 0;
-      Sfx.ui();
+      Sfx.play(SfxEvent.hint);
       notifyListeners();
       return;
     }
@@ -526,11 +537,11 @@ class GameController extends ChangeNotifier implements WorldFx {
     if (result.status == HintStatus.move) {
       hintMove = result.move;
       hintLevel = 1;
-      Sfx.ui();
+      Sfx.play(SfxEvent.hint);
     } else {
       hintNotice = result.status;
       _hintNoticeT = 4;
-      Sfx.denied();
+      Sfx.play(SfxEvent.denied);
     }
     idleT = 0;
     notifyListeners();
@@ -608,7 +619,8 @@ class GameController extends ChangeNotifier implements WorldFx {
       final o = level.nodes[i];
       particles.emit(px(o.x), py(o.y), 8, GlowColor.mint, boardSize * 0.14, runeRadius * 0.26, 0.5);
     }
-    Sfx.purify();
+    Sfx.play(SfxEvent.purifierBurst);
+    if (edges.isNotEmpty || nodes.isNotEmpty) Sfx.play(SfxEvent.purified, haptic: false);
   }
 
   @override
@@ -617,7 +629,7 @@ class GameController extends ChangeNotifier implements WorldFx {
     vis[i].flash = 1;
     vis[i].wob = 1;
     particles.emit(px(n.x), py(n.y), 12, GlowColor.silver, boardSize * 0.18, runeRadius * 0.28, 0.5);
-    Sfx.absorb();
+    Sfx.play(SfxEvent.shellAbsorb);
   }
 
   @override
@@ -625,7 +637,7 @@ class GameController extends ChangeNotifier implements WorldFx {
     final n = level.nodes[i];
     vis[i].flash = 1;
     particles.emit(px(n.x), py(n.y), 20, GlowColor.gold, boardSize * 0.32, runeRadius * 0.32, 0.7);
-    Sfx.chain(chainStep);
+    Sfx.chainBreak(chainStep, ringed: _ringHit.remove(i));
     chainStep++;
   }
 
@@ -635,7 +647,8 @@ class GameController extends ChangeNotifier implements WorldFx {
     vis[i].flash = 0.7;
     vis[i].wob = 1;
     particles.emit(px(n.x), py(n.y), 8, GlowColor.gold, boardSize * 0.2, runeRadius * 0.26, 0.45);
-    Sfx.ring();
+    _ringHit.add(i);
+    Sfx.play(SfxEvent.ringCrack);
   }
 
   @override
@@ -645,7 +658,7 @@ class GameController extends ChangeNotifier implements WorldFx {
     vis[i].wob = 1;
     vis[i].vring = 1;
     particles.emit(px(n.x), py(n.y), 10, GlowColor.violet, boardSize * 0.18, runeRadius * 0.28, 0.5);
-    Sfx.reseal();
+    Sfx.play(SfxEvent.reseal);
   }
 
   @override
@@ -653,7 +666,7 @@ class GameController extends ChangeNotifier implements WorldFx {
     final n = level.nodes[i];
     vis[i].flash = 1;
     particles.emit(px(n.x), py(n.y), 10, GlowColor.red, boardSize * 0.14, runeRadius * 0.28, 0.5);
-    Sfx.absorb();
+    Sfx.play(SfxEvent.shieldAbsorb);
   }
 
   @override
@@ -664,7 +677,7 @@ class GameController extends ChangeNotifier implements WorldFx {
       if (!world.cut[k]) edgeVis[k].vpulse = 1;
     }
     particles.emit(px(n.x), py(n.y), 12, GlowColor.violet, boardSize * 0.2, runeRadius * 0.28, 0.5);
-    Sfx.deflect();
+    Sfx.play(SfxEvent.deflect);
   }
 
   @override
@@ -689,7 +702,7 @@ class GameController extends ChangeNotifier implements WorldFx {
       final n = level.nodes[i];
       particles.emit(px(n.x), py(n.y), 26, GlowColor.red, boardSize * 0.35, runeRadius * 0.36, 0.8);
     }
-    Sfx.fail();
+    Sfx.play(SfxEvent.fail);
   }
 
   void _win() {
@@ -698,7 +711,8 @@ class GameController extends ChangeNotifier implements WorldFx {
     stateT = 0;
     winRing = 0.001;
     particles.emit(width / 2, oy + boardSize / 2, 30, GlowColor.gold, boardSize * 0.5, runeRadius * 0.35, 1.0);
-    Sfx.win();
+    Sfx.play(SfxEvent.clear);
+    if (winPerfect) Sfx.play(SfxEvent.perfect);
   }
 
   // ── 업데이트 ──

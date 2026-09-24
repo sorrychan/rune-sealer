@@ -55,7 +55,10 @@ class _RelicSelectScreenState extends State<RelicSelectScreen> {
               child: PageView.builder(
                 controller: _pages,
                 itemCount: chapters.length,
-                onPageChanged: (i) => setState(() => _page = i),
+                onPageChanged: (i) {
+                  Sfx.play(SfxEvent.ui);
+                  setState(() => _page = i);
+                },
                 itemBuilder: (context, i) => _RelicPage(controller: widget.controller, chapter: chapters[i], index: i),
               ),
             ),
@@ -112,7 +115,12 @@ class _RelicPage extends StatelessWidget {
         ),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
-          onTap: open ? () => Navigator.of(context).push(fadeRoute(StageSelectScreen(controller: controller, chapterId: chapter.id))) : Sfx.denied,
+          onTap: open
+              ? () {
+                  Sfx.play(SfxEvent.ui);
+                  Navigator.of(context).push(fadeRoute(StageSelectScreen(controller: controller, chapterId: chapter.id)));
+                }
+              : () => Sfx.play(SfxEvent.denied),
           child: Padding(
             padding: const EdgeInsets.fromLTRB(24, 28, 24, 24),
             child: Column(

@@ -130,7 +130,7 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
       _hold = Timer(const Duration(milliseconds: 450), () {
         if (_pointerId != ev.pointer || _slashing || !mounted) return;
         _held = true;
-        Sfx.ui();
+        Sfx.play(SfxEvent.ui);
         g.showHelp();
       });
     }
@@ -388,7 +388,10 @@ class _RoundButton extends StatelessWidget {
         shape: CircleBorder(side: BorderSide(color: ink.withAlpha(46))),
         child: InkWell(
           customBorder: const CircleBorder(),
-          onTap: onTap,
+          onTap: () {
+            Sfx.play(SfxEvent.ui);
+            onTap();
+          },
           child: SizedBox(
             width: 42,
             height: 42,

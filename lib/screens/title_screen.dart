@@ -16,6 +16,7 @@ import '../game/game_screen.dart';
 import '../levels/campaign.dart';
 import 'relic_select_screen.dart';
 import 'settings_screen.dart';
+import '../game/sfx.dart';
 
 class TitleScreen extends StatefulWidget {
   final GameController controller;
@@ -47,6 +48,7 @@ class _TitleScreenState extends State<TitleScreen> with SingleTickerProviderStat
   }
 
   void _go() {
+    Sfx.play(SfxEvent.ui);
     final store = widget.controller.store;
     if (_showTapHint) {
       store.markSeen('title-tap');
@@ -57,6 +59,7 @@ class _TitleScreenState extends State<TitleScreen> with SingleTickerProviderStat
   }
 
   void _daily() {
+    Sfx.play(SfxEvent.ui);
     Navigator.of(context).push(fadeRoute(GameScreen(controller: widget.controller, startIndex: GameController.dailyStart)));
   }
 

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -5,10 +7,12 @@ import 'app/progress_store.dart';
 import 'game/game_controller.dart';
 import 'game/game_screen.dart';
 import 'game/particle_pool.dart';
+import 'game/sfx.dart';
 import 'screens/title_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  unawaited(Sfx.init()); // 소리 엔진은 기다리지 않는다. 준비되기 전의 소리는 넘어간다
   await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
   SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
     statusBarColor: Colors.transparent,
