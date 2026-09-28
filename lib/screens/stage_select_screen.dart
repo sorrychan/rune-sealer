@@ -13,7 +13,7 @@ import '../app/ghost_finger.dart';
 import '../app/progress_store.dart';
 import '../app/routes.dart';
 import '../app/theme.dart';
-import '../core/level.dart';
+import '../core/v1/level.dart';
 import '../game/game_controller.dart';
 import '../game/game_painter.dart' show ink, red;
 import '../game/game_screen.dart';

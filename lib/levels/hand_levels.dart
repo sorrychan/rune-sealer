@@ -2,7 +2,7 @@
 /// 웹 프로토타입 v3와 동일한 배치이며 solver_test.dart로 최소 해가 검증된다.
 library;
 
-import '../core/level.dart';
+import '../core/v1/level.dart';
 
 const handLevels = <Level>[
   // ── 1. 룬과 연쇄 ──

@@ -5,7 +5,7 @@
 /// 전체의 약 80%(=본편 분량)를 풀면 다음 유물이 열린다. 나머지 약 20%가 심화 해독이다.
 library;
 
-import '../core/level.dart';
+import '../core/v1/level.dart';
 import 'campaign_data.dart';
 import 'hand_levels.dart';
 

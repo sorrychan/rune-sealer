@@ -1,9 +1,9 @@
 // 캠페인 구성과 구운 판 검증.
 //   flutter test test/campaign_test.dart
 import 'package:flutter_test/flutter_test.dart';
-import 'package:rune_seal/core/level.dart';
-import 'package:rune_seal/core/solver.dart';
-import 'package:rune_seal/core/world.dart';
+import 'package:rune_seal/core/v1/level.dart';
+import 'package:rune_seal/core/v1/solver.dart';
+import 'package:rune_seal/core/v1/world.dart';
 import 'package:rune_seal/levels/campaign.dart';
 import 'package:rune_seal/levels/hand_levels.dart';
 

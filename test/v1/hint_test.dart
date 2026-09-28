@@ -1,9 +1,9 @@
 // 힌트 엔진: 저장된 풀이 따라가기, 벗어난 뒤 다시 풀기, 막힌 상태 알아채기.
 //   flutter test test/hint_test.dart
 import 'package:flutter_test/flutter_test.dart';
-import 'package:rune_seal/core/hint.dart';
-import 'package:rune_seal/core/level.dart';
-import 'package:rune_seal/core/world.dart';
+import 'package:rune_seal/core/v1/hint.dart';
+import 'package:rune_seal/core/v1/level.dart';
+import 'package:rune_seal/core/v1/world.dart';
 import 'package:rune_seal/levels/campaign.dart';
 import 'package:rune_seal/levels/hand_levels.dart';
 

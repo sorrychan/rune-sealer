@@ -6,9 +6,9 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
-import '../core/level.dart';
+import '../core/v1/level.dart';
 import '../levels/campaign.dart';
-import '../core/hint.dart';
+import '../core/v1/hint.dart';
 import 'game_controller.dart';
 import 'particle_pool.dart';
 

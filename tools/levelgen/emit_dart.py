@@ -45,7 +45,7 @@ def main():
     out = ["""// GENERATED: tools/levelgen/emit_dart.py 가 만든 파일. 손으로 고치지 말 것.
     // 대칭 문양 생성 → C 솔버로 최소 해·풀이 밀도 계산 → Python 엔진으로 재생 검증한 판들이다.
     // ignore_for_file: lines_longer_than_80_chars
-    import '../core/level.dart';
+    import '../core/v1/level.dart';
 
     /// 미리 구운 캠페인 판 하나.
     class BakedStage {

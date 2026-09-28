@@ -10,7 +10,7 @@ import 'package:flutter/foundation.dart' show kDebugMode, debugPrint;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 
-import '../core/hint.dart';
+import '../core/v1/hint.dart';
 import '../levels/hand_levels.dart';
 import 'game_controller.dart';
 import 'game_painter.dart';

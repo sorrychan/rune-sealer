@@ -10,10 +10,10 @@ import 'dart:ui' show Offset;
 import 'package:flutter/foundation.dart';
 
 import '../app/progress_store.dart';
-import '../core/hint.dart';
-import '../core/generator.dart';
-import '../core/level.dart';
-import '../core/world.dart';
+import '../core/v1/hint.dart';
+import '../core/v1/generator.dart';
+import '../core/v1/level.dart';
+import '../core/v1/world.dart';
 import '../levels/campaign.dart';
 import '../levels/hand_levels.dart';
 import 'particle_pool.dart';

@@ -2,7 +2,7 @@
 //   flutter test test/erode_reveal_test.dart
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rune_seal/app/progress_store.dart';
-import 'package:rune_seal/core/level.dart';
+import 'package:rune_seal/core/v1/level.dart';
 import 'package:rune_seal/game/game_controller.dart';
 import 'package:rune_seal/game/particle_pool.dart';
 import 'package:rune_seal/levels/campaign.dart';
