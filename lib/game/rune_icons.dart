@@ -49,6 +49,45 @@ class RuneIconPainter extends CustomPainter {
         for (final dx in [92.0, 110.0]) {
           c.drawCircle(Offset(dx, 44), 4, st..color = ink.withAlpha(102));
         }
+      case 'release':
+        // 겹 테두리 기원 → 봉인 룬 → 차오르는 핵. 기원 둘레에 누르는 원호.
+        st.strokeWidth = 2;
+        c.drawLine(const Offset(28, 44), const Offset(104, 44), st..color = cyan.withAlpha(110));
+        c.drawCircle(const Offset(28, 44), 13, fill..color = const Color(0xFF221A0A));
+        c.drawCircle(const Offset(28, 44), 13, st..color = gold);
+        c.drawCircle(const Offset(28, 44), 8, st..color = gold.withAlpha(200)..strokeWidth = 1.4);
+        c.drawArc(Rect.fromCircle(center: const Offset(28, 44), radius: 20), -math.pi / 2, math.pi * 1.4, false, st..color = ink.withAlpha(190)..strokeWidth = 2.4);
+        c.drawCircle(const Offset(66, 44), 10, fill..color = const Color(0xFF1D1608));
+        c.drawCircle(const Offset(66, 44), 10, st..color = gold..strokeWidth = 2);
+        c.drawCircle(const Offset(104, 44), 12, fill..color = const Color(0xFF15111F));
+        c.drawCircle(const Offset(104, 44), 12, st..color = ink.withAlpha(220)..strokeWidth = 1.8);
+        c.drawArc(Rect.fromCircle(center: const Offset(104, 44), radius: 17), -math.pi / 2 + 0.1, math.pi - 0.2, false, st..color = gold..strokeWidth = 3);
+        c.drawArc(Rect.fromCircle(center: const Offset(104, 44), radius: 17), math.pi / 2 + 0.1, math.pi - 0.2, false, st..color = ink.withAlpha(60)..strokeWidth = 2);
+        c.drawCircle(const Offset(104, 44), 5, fill..color = gold.withAlpha(170));
+      case 'link':
+        for (var d = 0.0; d < 1.0; d += 0.09) {
+          c.drawCircle(Offset.lerp(const Offset(46, 44), const Offset(90, 44), d)!, 1.6, fill..color = cyan.withAlpha(160));
+        }
+        c.drawLine(const Offset(34, 44), const Offset(70, 44), st..color = cyan..strokeWidth = 2.6);
+        for (final dx in [30.0, 102.0]) {
+          c.drawCircle(Offset(dx, 44), 13, fill..color = const Color(0xFF1D1608));
+          c.drawCircle(Offset(dx, 44), 13, st..color = gold..strokeWidth = 2);
+        }
+        final arrow = Path()
+          ..moveTo(64, 36)
+          ..lineTo(72, 44)
+          ..lineTo(64, 52);
+        c.drawPath(arrow, st..color = cyan..strokeWidth = 2);
+      case 'conduit':
+        st.strokeWidth = 2;
+        c.drawLine(const Offset(30, 44), const Offset(102, 44), st..color = cyan.withAlpha(110));
+        for (final dx in [30.0, 102.0]) {
+          c.drawCircle(Offset(dx, 44), 13, fill..color = const Color(0xFF1D1608));
+          c.drawCircle(Offset(dx, 44), 13, st..color = gold..strokeWidth = 2);
+        }
+        c.drawCircle(const Offset(66, 44), 6, fill..color = const Color(0xFF1A1720));
+        c.drawCircle(const Offset(66, 44), 6, st..color = const Color(0xFF9A93A6)..strokeWidth = 1.6);
+        c.drawCircle(const Offset(66, 44), 2, fill..color = const Color(0xFF9A93A6));
       case 'tap':
         st.strokeWidth = 2;
         c.drawLine(const Offset(34, 44), const Offset(98, 44), st..color = cyan.withAlpha(128));

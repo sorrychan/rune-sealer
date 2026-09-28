@@ -49,7 +49,16 @@ enum SfxEvent {
   hint,
   ui,
 
-  /// 할 수 없는 동작(탭·끊기 소진, 붉은 선, 잠긴 판) (소리 이벤트 표에는 없음).
+  /// V2: 기원 룬이 해방되는 순간 (길게 누르기가 다 찼을 때). 이어서 첫 룬의 깨짐·연쇄음이 붙는다.
+  release,
+
+  /// V2: 점선을 이었다 / 되돌렸다.
+  link,
+
+  /// V2: 핵이 힘을 하나 받았다 (need 에 가까울수록 높게: step).
+  coreFill,
+
+  /// 할 수 없는 동작(끊기·잇기·껍데기 소진, 붉은 선, 잠긴 판) (소리 이벤트 표에는 없음).
   denied,
 }
 
@@ -81,6 +90,9 @@ const sfxHaptic = <SfxEvent, Haptic>{
   SfxEvent.erodeReveal: Haptic.none,
   SfxEvent.hint: Haptic.none,
   SfxEvent.ui: Haptic.selection,
+  SfxEvent.release: Haptic.medium,
+  SfxEvent.link: Haptic.light,
+  SfxEvent.coreFill: Haptic.light,
   SfxEvent.denied: Haptic.selection,
 };
 
@@ -305,7 +317,7 @@ class Sfx {
   }
 
   /// 봉인이 깨졌다: 깨짐(고리가 있던 룬이면 마지막 겹) + 연쇄음 한 칸. 햅틱은 한 번만.
-  /// [step] 0은 직접 누른 룬이라 조금 세게.
+  /// [step] 0은 연쇄의 첫 룬이라 조금 세게.
   static void chainBreak(int step, {required bool ringed}) {
     play(ringed ? SfxEvent.ringFinal : SfxEvent.sealBreak, haptic: false);
     play(SfxEvent.chainStep, step: step, haptic: false);

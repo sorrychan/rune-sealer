@@ -5,7 +5,7 @@ import 'package:rune_seal/core/v1/generator.dart';
 import 'package:rune_seal/core/v1/level.dart';
 import 'package:rune_seal/core/v1/solver.dart';
 import 'package:rune_seal/core/v1/world.dart';
-import 'package:rune_seal/levels/hand_levels.dart';
+import 'package:rune_seal/levels/v1/hand_levels.dart';
 
 void main() {
   test('모든 튜토리얼 레벨은 설정된 탭·끊기 수가 최소 해와 일치한다', () {

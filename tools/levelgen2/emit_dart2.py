@@ -103,28 +103,36 @@ const bakedStages = <BakedStage>["""]
     return count
 
 
-# 1단계 손 판 → 도입 개념 id (6단계에서 다시 정한다)
-LESSON = {'해방': 'release', '두 갈래': 'release', '샘 막기': 'cut', '병목': 'cut', '통로': 'conduit', '잇기': 'link',
-          '고리 관문': 'ring', '흐르는 선': 'dir', '우회로': 'link', '두 저주': 'link'}
-
-
 def hand(path):
+    """도입 판: hand2.py 의 손 판(lesson 이 있는 것) + intro2.py 가 찾은 판(out/intro.json). 개념 id 순서대로."""
     out = [HEADER + """import '../../core/v2/level.dart';
 
-/// 1단계 손 판 (tools/levelgen2/hand2.py). 규칙 확인·테스트용이고, 6단계에서 유물별 도입 판으로 다시 쓴다.
-/// 예산(끊기·잇기)은 Python 솔버의 최소 해.
+/// 유물 도입 판. 앞은 손으로 만든 판(tools/levelgen2/hand2.py), 뒤는 작은 문양에서 찾은 판(intro2.py).
+/// 캠페인은 유물의 개념 id(lesson) 목록 순서대로, 같은 개념 안에서는 이 목록 순서대로 쓴다.
+/// 예산(끊기·잇기·껍데기)은 최소 해. 준비 동작이 없는 판은 해방만 해 보는 시연 판이다.
 const handLevelsV2 = <Level>["""]
+    n = 0
     for lv in HAND:
+        if not lv.lesson: continue
         r = solve(lv)
         nodes = [[o.x, o.y, o.type, o.hp, o.path] for o in lv.nodes]
         edges = [[e.a, e.b, int(e.directed), int(e.cursed)] for e in lv.edges]
         out.append(f"""  // {lv.name}: {lv.note}
   Level(
-{level(nodes, edges, lv.slots, lv.sources, lv.core, lv.need, len(r['cuts']), len(r['links']), len(r['shells']), lesson=LESSON[lv.name], indent='    ')}
+{level(nodes, edges, lv.slots, lv.sources, lv.core, lv.need, len(r['cuts']), len(r['links']), len(r['shells']), lesson=lv.lesson, indent='    ')}
   ),""")
+        n += 1
+    for r in (json.load(open('out/intro.json')) if os.path.exists('out/intro.json') else []):
+        lv = level(r['nodes'], r['edges'], r['slots'], r['sources'], r['core'], r['need'], r['cuts'], r['links'], r['shells'],
+                   (r['cutSet'], r['linkSet'], r['shellSet'], [v for p in r['launches'] for v in p]), lesson=r['lesson'], indent='    ')
+        out.append(f"""  // {r['lesson']} (intro2.py, {r['group']}, 밀도 {r['dens']:.2f})
+  Level(
+{lv}
+  ),""")
+        n += 1
     out.append('];\n')
     open(os.path.join(path, 'hand_levels.dart'), 'w').write('\n'.join(out))
-    return len(HAND)
+    return n
 
 
 if __name__ == '__main__':

@@ -11,6 +11,7 @@ python3 curve2.py                     # 난이도 곡선·개념 순서 검사
 python3 emit_dart2.py ../../lib/levels/v2   # → campaign_data.dart, hand_levels.dart
 python3 cmp2.py 300 out/v2relic1.json out/v2relic2.json   # 3단계: C·Python 솔버 대조 (규칙을 바꾸면 반드시)
 python3 preview2.py hand out/v2relic1.json   # SVG 미리보기. PNG: qlmanage -t -s 1300 -o out out/v2relic1.svg
+python3 fuzz_fixture.py 300           # Dart 대조용 무작위 판 → test/v2/fixtures/fuzz.json (규칙을 바꾸면 다시)
 ```
 
 - `rs2.py` 규칙 엔진·솔버·단순 전략(Python). 규칙을 바꾸면 `rs2.py`, `solver2.c`, (4단계부터) Dart를 같이 바꾼다.
@@ -30,4 +31,5 @@ python3 preview2.py hand out/v2relic1.json   # SVG 미리보기. PNG: qlmanage -
 - 유물 개념 순서(v2-plan 13-3 개정, `bake2.RELIC`): I 해방·핵·저주·끊기(+고리 관문) → II 잇기(통로는 모양만) → III 흐르는 선 → IV 방패 저주 → V 굴절 → VI 껍데기 → VII 정화·붉은 선. 저주가 없으면 끊기가 쓸모없다(`check1.py` 단조성 검사).
 - 개념 관련성(`bake2.relevant`): 그 유물의 개념을 무시한 변형(고리 없음·방향 없음·방패=저주·굴절 없음)의 최소 해가 실제 판에서 틀리거나, 실제 해가 변형에서 틀려야 채택. 잇기·껍데기·정화는 최소 해에 그 동작이 들어 있어야 채택(`minLinks`·`minShells`·`minLaunch`).
 - 구간: 익히기 앞(0~5)은 그 유물 개념만 가볍게, 익히기 뒤 2판·섞기 뒤 절반(`late`)부터 앞 유물 개념과 섞고 단순 전략 금지. 유물 오프셋(`OFFSET`)으로 뒤 유물일수록 조금씩 어렵게.
+- **시간 공정성(`rs2.timing_margin`, `bake2.TIMING_GAP` = 0.08 ≈ 73ms):** 도착 순서가 결과를 바꾸는 규칙은 굴절뿐이다(고리·껍데기·방패·저주·핵·통로는 순서와 무관, 동시 도착 순서를 뒤집어도 182판 전부 같음). 굴절이 있는 판은 풀이·무준비 해방·예산 크기의 모든 준비 조합에서 순서가 결과를 바꾸는 이벤트 쌍이 0.08 이상 떨어져야 채택한다. 쌍: 굴절 룬에 닿는 첫 두 금색 힘 / 같은 봉인 룬의 보라 힘 도착과 금색 힘 도착 / 보라 힘 도착과 이웃이 그 룬 쪽으로 보낼지 정하는 순간(깨진 룬 쪽으로는 보내지 않으므로) / 통로의 첫 두 금색 힘. 검증: 선 길이 ±2%·±5% 흔들림 8×64회에서 뒤집힘 0.
 - `hand2.py` 1단계 손 판 10개(I·II 개념). 6단계에서 Dart 도입 판으로 다시 쓴다.

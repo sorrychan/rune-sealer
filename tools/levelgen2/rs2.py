@@ -415,3 +415,67 @@ def paths_ok(level, within_budget=False):
     links = sorted(k - base for k in keep if k >= base)
     if within_budget and (len(cuts) > level.cuts or len(links) > level.links): return False
     return ok(level, cuts, links)
+
+
+def timing_robust(level, cuts=(), links=(), shells=(), launches=(), trials=64, eps=0.05, seed=0):
+    """선 길이를 ±eps 비율로 흔들어도 결과(성공 여부)가 같은가. 굴절(보라 힘)은 도착 순서에 따라 결과가 바뀌므로,
+    플레이어가 눈으로 구분할 수 없는 근소한 차이에 풀이가 기대지 않게 거른다."""
+    import random
+    rng = random.Random(seed)
+    base = play(level, cuts, links, shells, launches)
+    if base is None: return False
+    want = base.solved
+    for _ in range(trials):
+        w = World(level)
+        w.len = [v * (1 + rng.uniform(-eps, eps)) for v in w.len]
+        for p, j in launches: w.purify_at(p, j)
+        for k in cuts: w.cut_edge(k)
+        for j in links: w.link(j)
+        for i in shells: w.add_shell(i)
+        w.release()
+        w.run()
+        if w.solved != want: return False
+    return True
+
+
+def timing_margin(level, cuts=(), links=(), shells=(), launches=()):
+    """도착 순서가 결과를 바꿀 수 있는 이벤트 쌍의 최소 시간 차 (없으면 inf). 결정적 검사라 timing_robust 보다 믿을 만하다.
+    순서가 결과를 바꾸는 쌍: 굴절 룬에 닿는 첫 두 금색 힘(먼저 온 선으로는 튕기지 않는다), 같은 봉인 룬에 닿는 보라 힘과 금색 힘,
+    보라 힘이 봉인 룬에 닿는 순간과 이웃이 그 룬 쪽으로 힘을 보낼지 정하는 순간(깨져 있으면 보내지 않는다), 통로에 닿는 첫 두 금색 힘.
+    그 밖의 규칙(고리·껍데기·방패·저주·핵)은 도착 순서와 무관하게 같은 결과다."""
+    w = World(level)
+    for p, j in launches:
+        if not w.purify_at(p, j): return math.inf
+    for k in cuts: w.cut_edge(k)
+    for j in links: w.link(j)
+    for i in shells: w.add_shell(i)
+    w.release()
+    log = []  # (t, node, violet, 그 순간의 종류)
+    sent = {}  # 봉인 룬 → 이웃이 그 룬 쪽으로 금색 힘을 보낼지 정한 시각들 (이미 깨져 있으면 보내지 않는다)
+    orig_hit, orig_emit = w._hit, w._emit
+    def hit(i, violet, via):
+        log.append((w.now, i, violet, w.type_of(i)))
+        orig_hit(i, violet, via)
+    def emit(i, violet, except_edge):
+        if not violet:
+            for k in w.inc[i]:
+                if w.cut[k] or w.off[k] or k == except_edge: continue
+                e = w.E[k]
+                if e.directed and e.a != i: continue
+                to = e.other(i)
+                if w.type_of(to) == SEAL: sent.setdefault(to, []).append(w.now)
+        orig_emit(i, violet, except_edge)
+    w._hit, w._emit = hit, emit
+    w.run()
+    by = {}
+    for t, i, v, ty in log: by.setdefault(i, []).append((t, v, ty))
+    m = math.inf
+    for i, evs in by.items():
+        gold = [t for t, v, ty in evs if not v]
+        violet = [t for t, v, ty in evs if v]
+        ty0 = evs[0][2]
+        if ty0 in (DEFLECT, CONDUIT) and len(gold) >= 2: m = min(m, gold[1] - gold[0])
+        if violet and gold: m = min(m, min(abs(a - b) for a in violet for b in gold))
+        # 보라 힘이 깨진 룬을 다시 봉인하는 순간 vs 이웃이 그 룬 쪽으로 보낼지 정하는 순간
+        if violet and i in sent: m = min(m, min(abs(a - b) for a in violet for b in sent[i]))
+    return m

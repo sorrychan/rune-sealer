@@ -4,8 +4,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:rune_seal/core/v1/hint.dart';
 import 'package:rune_seal/core/v1/level.dart';
 import 'package:rune_seal/core/v1/world.dart';
-import 'package:rune_seal/levels/campaign.dart';
-import 'package:rune_seal/levels/hand_levels.dart';
+import 'package:rune_seal/levels/v1/campaign.dart';
+import 'package:rune_seal/levels/v1/hand_levels.dart';
 
 HintQuery _q(World w, Level L, {List<int> doneTaps = const [], List<int> doneShells = const [], int? taps, int? cuts, int? shells}) =>
     HintQuery(

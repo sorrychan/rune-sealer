@@ -17,7 +17,7 @@
 import json, math, os, random, sys, time
 from multiprocessing import Pool
 from rs2 import (Node, Edge, Level, SEAL, SOURCE, CORE, CONDUIT, CURSE, SHIELD, DEFLECT, WARDEN, PURIFIER,
-                 noprep_ok, shortest_ok, paths_ok, isolate_ok, isolate_budget_ok, ok)
+                 noprep_ok, shortest_ok, paths_ok, isolate_ok, isolate_budget_ok, ok, timing_margin, _preps, launch_options)
 from patterns2 import build
 from csolve2 import csolve
 
@@ -210,6 +210,21 @@ def relevant(lv, r, kind, caps):
     return not ok(lv, rv['cuts'], rv['links'], rv['shells'], [tuple(x) for x in rv['launches']])
 
 
+TIMING_GAP = 0.08  # 순서가 결과를 바꾸는 두 도착 사이의 최소 시간 차 (가장 짧은 선의 절반 가까이, 화면에서 약 73ms)
+
+
+def timing_fair(lv, r):
+    """굴절(보라 힘)이 있는 판: 풀이·무준비 해방·예산 크기의 모든 준비 조합에서, 도착 순서가 결과를 바꾸는 이벤트 쌍이
+    TIMING_GAP 이상 떨어져 있어야 한다. 눈으로 구분할 수 없는 근소한 시간 차에 승패가 갈리는 판을 거른다."""
+    if not any(o.type == DEFLECT for o in lv.nodes): return True
+    sol = (r['cuts'], r['links'], r['shells'], [tuple(x) for x in r['launches']])
+    if timing_margin(lv, *sol) < TIMING_GAP or timing_margin(lv) < TIMING_GAP: return False
+    for lo in launch_options(lv):
+        for cs, ls, ss in _preps(lv, len(r['cuts']), len(r['links']), len(r['shells'])):
+            if timing_margin(lv, cs, ls, ss, lo) < TIMING_GAP: return False
+    return True
+
+
 def specials(lv):
     return sum(1 for o in lv.nodes if o.type in (CURSE, SHIELD, DEFLECT, WARDEN, PURIFIER))
 
@@ -289,6 +304,9 @@ def make_one(args):
             if dens > cfg['dens']: continue
             if not all(relevant(lv, r, kind, caps) for kind in cfg.get('rel', [])):
                 stats['irrelevant'] += 1
+                continue
+            if not timing_fair(lv, r):
+                stats['timing'] = stats.get('timing', 0) + 1
                 continue
             if not replay_ok(lv, r): print('REPLAY MISMATCH', relic, tier, slot, flush=True); continue
             sc = score(lv, moves, dens)

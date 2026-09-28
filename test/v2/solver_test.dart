@@ -201,19 +201,19 @@ void main() {
     expect(run(Level(nodes: plain, edges: edges, sources: const [0], core: 2, need: 2)).got, 1);
   });
 
-  test('손 판: Dart 솔버의 최소 해가 구운 예산과 같다', () {
+  test('도입 판: 판의 예산 안에서 Dart 솔버가 푼 최소 해가 예산과 같다', () {
     for (final l in handLevelsV2) {
-      final s = solveLevel(l);
+      final s = solveLevel(l, maxCuts: l.cuts, maxLinks: l.links, maxShells: l.shells);
       expect(s, isNotNull, reason: l.lesson);
       expect((s!.cuts.length, s.links.length, s.shells.length), (l.cuts, l.links, l.shells), reason: '${l.lesson} $s');
       expect(tryPrep(World(l), s.cuts, s.links, s.shells, s.launches), true);
     }
   });
 
-  test('손 판: 해방만 하는 도입 판 말고는 무준비로 풀리지 않는다', () {
+  test('도입 판: 준비 동작이 없는 시연 판만 무준비로 풀린다', () {
     for (final l in handLevelsV2) {
-      final bare = run(l).solved;
-      expect(bare, l.lesson == 'release', reason: '${l.lesson}');
+      final demo = l.cuts + l.links + l.shells == 0 && (l.plan?.launches.isEmpty ?? true);
+      expect(run(l).solved, demo, reason: '${l.lesson}');
     }
   });
 }

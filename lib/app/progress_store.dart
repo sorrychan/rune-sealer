@@ -1,11 +1,14 @@
 /// 기기에 저장되는 모든 것: 판별 클리어 기록, 본 설명 카드, 설정.
 /// 화면과 GameController는 이 클래스를 통해서만 저장소를 건드린다.
+///
+/// V2(해방 규칙)부터 진행 기록은 'v2.' 접두어 키에 새로 쓴다. V1 기록(접두어 없는 키)은 읽지 않는다.
+/// 소리·진동·개발자 옵션은 접두어 없이 그대로 쓴다.
 library;
 
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../core/v1/level.dart';
+import '../core/v2/level.dart';
 import '../game/sfx.dart';
 import '../levels/campaign.dart';
 
@@ -14,7 +17,7 @@ class ProgressStore extends ChangeNotifier {
 
   final Set<String> _cleared = {};
 
-  /// 완벽 해독: 최소 탭으로 푼 판 (그 판에서 3단계 힌트를 보지 않고). 한 번 얻으면 지워지지 않는다.
+  /// 완벽 해독: 그 판에 들어와 첫 해방에 푼 판 (3단계 힌트를 보지 않고). 한 번 얻으면 지워지지 않는다.
   final Set<String> _perfect = {};
 
   /// 판별 누적 실패 수와, 이번 시도 묶음에서 쓴 시도 수, 닫힌 판의 열리는 시각(ms).
@@ -23,9 +26,6 @@ class ProgressStore extends ChangeNotifier {
   /// 시도를 다 쓰면 판이 닫혀 있는 시간.
   static const cooldown = Duration(minutes: 3);
 
-  /// 등급 기록의 판. 2 = 여유 탭 도입(완벽 = 최소 탭으로 해독, 깔끔 등급 없앰).
-  /// 그 전에는 탭 수가 최소 해와 같아서 모든 클리어가 최소 탭 클리어였으므로, 옮길 때 클리어한 판을 모두 완벽으로 친다.
-  static const gradeVersion = 2;
   final List<String> seenCards = [];
 
   /// 판별 힌트 사용 횟수 (나중에 토큰·광고 제한을 붙일 자리. 지금은 기록만 한다).
@@ -42,33 +42,22 @@ class ProgressStore extends ChangeNotifier {
 
   Future<void> init() async {
     final p = _prefs = await SharedPreferences.getInstance();
-    _cleared.addAll(p.getStringList('cleared') ?? const []);
-    _perfect.addAll(p.getStringList('perfect') ?? const []);
-    _fails.addAll(_readMap(p.getStringList('fails')));
-    _attemptsUsed.addAll(_readMap(p.getStringList('attempts')));
-    _lockedUntil.addAll(_readMap(p.getStringList('locks')));
-    seenCards.addAll(p.getStringList('seen') ?? const []);
-    for (final e in p.getStringList('hints') ?? const <String>[]) {
+    _cleared.addAll(p.getStringList('v2.cleared') ?? const []);
+    _perfect.addAll(p.getStringList('v2.perfect') ?? const []);
+    _fails.addAll(_readMap(p.getStringList('v2.fails')));
+    _attemptsUsed.addAll(_readMap(p.getStringList('v2.attempts')));
+    _lockedUntil.addAll(_readMap(p.getStringList('v2.locks')));
+    seenCards.addAll(p.getStringList('v2.seen') ?? const []);
+    for (final e in p.getStringList('v2.hints') ?? const <String>[]) {
       final i = e.lastIndexOf(':');
       if (i > 0) hintUses[e.substring(0, i)] = int.tryParse(e.substring(i + 1)) ?? 0;
     }
-    titleSeen = p.getBool('titleSeen') ?? false;
+    titleSeen = p.getBool('v2.titleSeen') ?? false;
     soundOn = p.getBool('soundOn') ?? true;
     hapticsOn = p.getBool('hapticsOn') ?? true;
     devUnlockAll = p.getBool('devUnlockAll') ?? false;
-    lastStage = (p.getInt('lastStage') ?? 0).clamp(0, campaign.length - 1).toInt();
+    lastStage = (p.getInt('v2.lastStage') ?? 0).clamp(0, campaign.length - 1).toInt();
 
-    // 판별 기록 이전 버전의 키('stage', 'maxStage')는 번호 체계가 달라 옮기지 않고 지운다.
-    if (p.containsKey('maxStage') || p.containsKey('stage')) {
-      await p.remove('maxStage');
-      await p.remove('stage');
-    }
-    if ((p.getInt('gradeVersion') ?? 1) < gradeVersion) {
-      _perfect.addAll(_cleared);
-      await p.setStringList('perfect', _perfect.toList());
-      await p.remove('clean');
-      await p.setInt('gradeVersion', gradeVersion);
-    }
     _applySettings();
   }
 
@@ -98,11 +87,11 @@ class ProgressStore extends ChangeNotifier {
     // 풀었으니 시도 묶음과 잠금은 지운다
     _attemptsUsed.remove(s.key);
     _lockedUntil.remove(s.key);
-    _saveMap('attempts', _attemptsUsed);
-    _saveMap('locks', _lockedUntil);
+    _saveMap('v2.attempts', _attemptsUsed);
+    _saveMap('v2.locks', _lockedUntil);
     if (!changed) return;
-    _prefs?.setStringList('cleared', _cleared.toList());
-    _prefs?.setStringList('perfect', _perfect.toList());
+    _prefs?.setStringList('v2.cleared', _cleared.toList());
+    _prefs?.setStringList('v2.perfect', _perfect.toList());
     notifyListeners();
   }
 
@@ -119,8 +108,8 @@ class ProgressStore extends ChangeNotifier {
     if (t <= DateTime.now().millisecondsSinceEpoch) {
       _lockedUntil.remove(s.key);
       _attemptsUsed.remove(s.key);
-      _saveMap('locks', _lockedUntil);
-      _saveMap('attempts', _attemptsUsed);
+      _saveMap('v2.locks', _lockedUntil);
+      _saveMap('v2.attempts', _attemptsUsed);
       return null;
     }
     return DateTime.fromMillisecondsSinceEpoch(t);
@@ -139,15 +128,15 @@ class ProgressStore extends ChangeNotifier {
   /// 실패를 기록한다. 시도를 다 써서 판이 닫혔으면 true.
   bool recordFail(StageRef s) {
     _fails[s.key] = (_fails[s.key] ?? 0) + 1;
-    _saveMap('fails', _fails);
+    _saveMap('v2.fails', _fails);
     final max = attemptsMax(s);
     if (max == 0) return false;
     final used = (_attemptsUsed[s.key] ?? 0) + 1;
     _attemptsUsed[s.key] = used;
-    _saveMap('attempts', _attemptsUsed);
+    _saveMap('v2.attempts', _attemptsUsed);
     if (used >= max) {
       _lockedUntil[s.key] = DateTime.now().add(cooldown).millisecondsSinceEpoch;
-      _saveMap('locks', _lockedUntil);
+      _saveMap('v2.locks', _lockedUntil);
       notifyListeners();
       return true;
     }
@@ -159,8 +148,8 @@ class ProgressStore extends ChangeNotifier {
   void unlockNow(StageRef s) {
     _lockedUntil.remove(s.key);
     _attemptsUsed.remove(s.key);
-    _saveMap('locks', _lockedUntil);
-    _saveMap('attempts', _attemptsUsed);
+    _saveMap('v2.locks', _lockedUntil);
+    _saveMap('v2.attempts', _attemptsUsed);
     notifyListeners();
   }
 
@@ -240,19 +229,19 @@ class ProgressStore extends ChangeNotifier {
     return main.isEmpty ? chapterRange(chapterId, face).$1 : main.first;
   }
 
-  /// 마지막 유물까지 해금 기준만큼 풀었는가 (데일리 개방 조건).
+  /// 마지막 유물까지 해금 기준만큼 풀었는가. (V2에는 아직 데일리가 없다.)
   bool get campaignDone => chapterUnlocked(chapters.last.id) && chapterOpened(chapters.last.id);
 
   void setLastStage(int index) {
     if (index == lastStage || index >= campaign.length) return;
     lastStage = index;
-    _prefs?.setInt('lastStage', index);
+    _prefs?.setInt('v2.lastStage', index);
   }
 
   // ── 힌트 ──
   void addHintUse(String key) {
     hintUses[key] = (hintUses[key] ?? 0) + 1;
-    _prefs?.setStringList('hints', [for (final e in hintUses.entries) '${e.key}:${e.value}']);
+    _prefs?.setStringList('v2.hints', [for (final e in hintUses.entries) '${e.key}:${e.value}']);
   }
 
   int get totalHintUses => hintUses.values.fold(0, (a, b) => a + b);
@@ -262,20 +251,20 @@ class ProgressStore extends ChangeNotifier {
 
   void _unsee(Iterable<String> ids) {
     seenCards.removeWhere(ids.contains);
-    _prefs?.setStringList('seen', seenCards);
+    _prefs?.setStringList('v2.seen', seenCards);
   }
 
   void markSeen(String id) {
     if (seenCards.contains(id)) return;
     seenCards.add(id);
-    _prefs?.setStringList('seen', seenCards);
+    _prefs?.setStringList('v2.seen', seenCards);
   }
 
   // ── 타이틀 · 설정 ──
   void markTitleSeen() {
     if (titleSeen) return;
     titleSeen = true;
-    _prefs?.setBool('titleSeen', true);
+    _prefs?.setBool('v2.titleSeen', true);
   }
 
   void setSound(bool v) {
@@ -305,7 +294,7 @@ class ProgressStore extends ChangeNotifier {
     for (var i = a; i < a + count && i < b; i++) {
       _cleared.add(campaign[i].key);
     }
-    _prefs?.setStringList('cleared', _cleared.toList());
+    _prefs?.setStringList('v2.cleared', _cleared.toList());
     notifyListeners();
   }
 
@@ -321,11 +310,11 @@ class ProgressStore extends ChangeNotifier {
       _attemptsUsed.remove(k);
       _lockedUntil.remove(k);
     }
-    _prefs?.setStringList('cleared', _cleared.toList());
-    _prefs?.setStringList('perfect', _perfect.toList());
-    _saveMap('fails', _fails);
-    _saveMap('attempts', _attemptsUsed);
-    _saveMap('locks', _lockedUntil);
+    _prefs?.setStringList('v2.cleared', _cleared.toList());
+    _prefs?.setStringList('v2.perfect', _perfect.toList());
+    _saveMap('v2.fails', _fails);
+    _saveMap('v2.attempts', _attemptsUsed);
+    _saveMap('v2.locks', _lockedUntil);
     notifyListeners();
   }
 
@@ -341,14 +330,14 @@ class ProgressStore extends ChangeNotifier {
     lastStage = 0;
     final p = _prefs;
     if (p != null) {
-      await p.remove('cleared');
-      await p.remove('perfect');
-      await p.remove('fails');
-      await p.remove('attempts');
-      await p.remove('locks');
-      await p.remove('seen');
-      await p.remove('hints');
-      await p.remove('lastStage');
+      await p.remove('v2.cleared');
+      await p.remove('v2.perfect');
+      await p.remove('v2.fails');
+      await p.remove('v2.attempts');
+      await p.remove('v2.locks');
+      await p.remove('v2.seen');
+      await p.remove('v2.hints');
+      await p.remove('v2.lastStage');
     }
     notifyListeners();
   }

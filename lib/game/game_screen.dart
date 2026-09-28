@@ -1,7 +1,11 @@
-/// 게임 화면. 보드는 CustomPaint 하나, 버튼과 설명 카드는 일반 위젯.
+/// 게임 화면 (V2). 보드는 CustomPaint 하나, 버튼과 설명 카드는 일반 위젯.
 ///
-/// 입력 규칙: 손을 14px 이상 움직이면 드래그(선 끊기), 아니면 탭(룬 깨기).
-/// 보드 위쪽 HUD(남은 탭·끊기·보호막 줄)를 길게 누르면 이 판의 규칙 카드를 다시 본다.
+/// 입력 규칙 (손가락이 내려온 자리로 제스처를 정한다):
+/// - 기원 룬: 누르고 있으면 원이 차올라 해방. 14px 넘게 움직이면 취소(점선이 닿은 기원이면 잇기 끌기로 바뀐다).
+/// - 수호 룬: 껍데기 끌기. 정화 룬: 구슬 끌기(놓아 둔 칸에서 해방 순간 터진다).
+/// - 점선이 닿은 룬·껍데기를 쓴 룬: 잇기(되돌리기) / 껍데기 옮기기.
+/// - 그 밖: 14px 넘게 움직이면 선 끊기. 룬을 그냥 누르면 살짝 눌릴 뿐 아무 일도 없다.
+/// 보드 위쪽 HUD를 길게 누르면 이 판의 규칙 카드를 다시 본다.
 library;
 
 import 'dart:async';
@@ -10,8 +14,8 @@ import 'package:flutter/foundation.dart' show kDebugMode, debugPrint;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 
-import '../core/v1/hint.dart';
-import '../levels/hand_levels.dart';
+import '../core/v2/hint.dart';
+import '../levels/mechanics.dart';
 import 'game_controller.dart';
 import 'game_painter.dart';
 import 'rune_icons.dart';
@@ -25,7 +29,7 @@ const logFrames = false;
 class GameScreen extends StatefulWidget {
   final GameController controller;
 
-  /// 시작할 판 (campaign 인덱스, 또는 데일리면 [GameController.dailyStart]).
+  /// 시작할 판 (campaign 인덱스).
   final int startIndex;
 
   /// 첫 실행: 메뉴 없이 곧장 첫 판. '룬과 연쇄'를 끝내면 타이틀로 넘어간다.
@@ -46,6 +50,8 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
   bool _slashing = false;
   bool _shellDragging = false;
   bool _orbDragging = false;
+  bool _runeDragging = false;
+  bool _holding = false;
   final List<(Offset, double)> _trail = [];
 
   // HUD 길게 누르기 → 규칙 카드
@@ -115,6 +121,8 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
     g.onErodeReveal = null;
     g.cancelShellDrag();
     g.cancelOrbDrag();
+    g.cancelRuneDrag();
+    g.cancelHold();
     _hold?.cancel();
     if (_timings != null) SchedulerBinding.instance.removeTimingsCallback(_timings!);
     _ticker.dispose();
@@ -124,14 +132,17 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
   void _down(PointerDownEvent ev) {
     if (_pointerId != null || g.cardOpen) return;
     _pointerId = ev.pointer;
-    _start = _lastPos = ev.localPosition;
+    final p = ev.localPosition;
+    _start = _lastPos = p;
     _slashing = false;
     _held = false;
-    // 수호 룬 위에서 시작한 제스처는 껍데기 끌기, 정화 룬 위는 구슬 끌기, 그 밖은 탭 또는 선 끊기
-    _shellDragging = g.beginShellDrag(ev.localPosition.dx, ev.localPosition.dy);
-    _orbDragging = !_shellDragging && g.beginOrbDrag(ev.localPosition.dx, ev.localPosition.dy);
+    g.touchDown(p.dx, p.dy);
+    _shellDragging = g.beginShellDrag(p.dx, p.dy);
+    _orbDragging = !_shellDragging && g.beginOrbDrag(p.dx, p.dy);
+    _holding = !_shellDragging && !_orbDragging && g.beginHold(p.dx, p.dy);
+    _runeDragging = !_shellDragging && !_orbDragging && !_holding && g.beginRuneDrag(p.dx, p.dy);
     // 보드 위쪽(HUD)을 길게 누르면 규칙 카드
-    if (!_shellDragging && !_orbDragging && ev.localPosition.dy < g.oy) {
+    if (!_shellDragging && !_orbDragging && !_holding && !_runeDragging && p.dy < g.oy) {
       _hold = Timer(const Duration(milliseconds: 450), () {
         if (_pointerId != ev.pointer || _slashing || !mounted) return;
         _held = true;
@@ -141,7 +152,7 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
     }
     _trail
       ..clear()
-      ..add((ev.localPosition, g.time));
+      ..add((p, g.time));
   }
 
   void _move(PointerMoveEvent ev) {
@@ -154,6 +165,18 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
     }
     if (_orbDragging) {
       g.moveOrbDrag(pos.dx, pos.dy);
+      _lastPos = pos;
+      return;
+    }
+    if (_holding && (pos - _start!).distance > 14) {
+      // 기원 룬에서 손이 미끄러졌다: 해방 취소. 점선이 닿은 기원이면 잇기 끌기로 이어 간다.
+      _holding = false;
+      g.cancelHold();
+      _runeDragging = g.beginRuneDrag(_start!.dx, _start!.dy);
+    }
+    if (_holding) return;
+    if (_runeDragging) {
+      g.moveRuneDrag(pos.dx, pos.dy);
       _lastPos = pos;
       return;
     }
@@ -171,23 +194,20 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
   void _up(PointerEvent ev) {
     if (ev.pointer != _pointerId) return;
     _hold?.cancel();
+    final cancel = ev is PointerCancelEvent;
+    final p = ev.localPosition;
     if (_shellDragging) {
-      if (ev is PointerCancelEvent) {
-        g.cancelShellDrag();
-      } else {
-        g.endShellDrag(ev.localPosition.dx, ev.localPosition.dy);
-      }
-      _shellDragging = false;
+      cancel ? g.cancelShellDrag() : g.endShellDrag(p.dx, p.dy);
     } else if (_orbDragging) {
-      if (ev is PointerCancelEvent) {
-        g.cancelOrbDrag();
-      } else {
-        g.endOrbDrag(ev.localPosition.dx, ev.localPosition.dy);
-      }
-      _orbDragging = false;
-    } else if (!_slashing && !_held) {
+      cancel ? g.cancelOrbDrag() : g.endOrbDrag(p.dx, p.dy);
+    } else if (_runeDragging) {
+      cancel ? g.cancelRuneDrag() : g.endRuneDrag(p.dx, p.dy);
+    } else if (_holding) {
+      g.cancelHold(); // 원이 다 차기 전에 뗐다 (다 찼으면 이미 해방됐다)
+    } else if (!_slashing && !_held && !cancel) {
       g.tapAt(_start!.dx, _start!.dy);
     }
+    _shellDragging = _orbDragging = _runeDragging = _holding = false;
     _pointerId = null;
   }
 
@@ -222,6 +242,12 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
             right: 0,
             bottom: MediaQuery.paddingOf(context).bottom + 76,
             child: _HintNotice(g: g),
+          ),
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: MediaQuery.paddingOf(context).bottom + 76,
+            child: _Caption(g: g),
           ),
           _MechanicCard(g: g),
         ],
@@ -369,6 +395,41 @@ class _HintNotice extends StatelessWidget {
                 ),
                 child: Text(text, textAlign: TextAlign.center, style: TextStyle(fontSize: 13, height: 1.5, color: ink.withAlpha(220))),
               ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// 한 줄 안내: 처음 겪은 일을 짚거나, 도입 판에서 길잡이가 가리키는 동작을 적는다. 누르는 것을 막지 않는다.
+class _Caption extends StatefulWidget {
+  final GameController g;
+  const _Caption({required this.g});
+
+  @override
+  State<_Caption> createState() => _CaptionState();
+}
+
+class _CaptionState extends State<_Caption> {
+  String _last = ''; // 사라지는 동안에도 글을 남겨 둔다
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: widget.g,
+      builder: (context, _) {
+        final text = widget.g.caption;
+        if (text != null) _last = text;
+        return IgnorePointer(
+          child: AnimatedOpacity(
+            opacity: text == null ? 0 : 1,
+            duration: const Duration(milliseconds: 300),
+            child: Text(
+              _last,
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 15, height: 1.4, color: ink.withAlpha(215), letterSpacing: 0.2),
             ),
           ),
         );

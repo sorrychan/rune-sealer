@@ -1,7 +1,8 @@
-/// 게임 상태와 입력. 렌더링(GamePainter)과 위젯(GameScreen)은 이 클래스만 본다.
+/// 게임 상태와 입력 (V2: 끌어서 준비하고, 길게 눌러 해방한다). 렌더링(GamePainter)과 위젯(GameScreen)은 이 클래스만 본다.
 ///
-/// 시뮬레이션은 고정 타임스텝(1/60초)으로 돌리고, 렌더는 Ticker마다 한 번.
-/// 규칙 판정은 전부 World에 있고, 여기서는 연출 상태와 남은 탭/끊기 수만 관리한다.
+/// 한 판은 준비 → 해방 → 판정. 준비 동작(끊기·잇기·껍데기·정화 구슬)은 예산 안에서 두고, 끊기 말고는 해방 전에 되돌릴 수 있다.
+/// 기원 룬을 [GameController.holdSeconds] 동안 누르고 있으면 해방된다. 실패하면 준비해 둔 상태로 돌아가 다시 해방할 수 있다
+/// (시도 = 해방 횟수). 시뮬레이션은 고정 타임스텝(1/60초), 렌더는 Ticker마다 한 번. 규칙 판정은 전부 World(core/v2)에 있다.
 library;
 
 import 'dart:math' as math;
@@ -10,25 +11,24 @@ import 'dart:ui' show Offset;
 import 'package:flutter/foundation.dart';
 
 import '../app/progress_store.dart';
-import '../core/v1/hint.dart';
-import '../core/v1/generator.dart';
-import '../core/v1/level.dart';
-import '../core/v1/world.dart';
+import '../core/v2/hint.dart';
+import '../core/v2/level.dart';
+import '../core/v2/world.dart';
 import '../levels/campaign.dart';
-import '../levels/hand_levels.dart';
+import '../levels/mechanics.dart';
 import 'particle_pool.dart';
 import 'sfx.dart';
 
 enum PlayState { play, win, fail }
 
 class NodeVis {
-  double flash = 0, vflash = 0, vring = 0, wob = 0, cursed = 0;
+  double flash = 0, vflash = 0, vring = 0, wob = 0, cursed = 0, press = 0, core = 0;
   final int glyph;
   NodeVis(this.glyph);
 }
 
-class EdgeVis {
-  double cutT = 0, vpulse = 0, purT = 0;
+class LineVis {
+  double cutT = 0, vpulse = 0, purT = 0, linkT = 0, failT = 0;
   double cx = 0, cy = 0;
 }
 
@@ -37,6 +37,9 @@ class GameController extends ChangeNotifier implements WorldFx {
   static const double speed = 1.1; // 정규화 거리 / 초
   static const double hintDelay = 3.0;
 
+  /// 기원 룬을 이만큼 누르고 있으면 해방된다.
+  static const double holdSeconds = 0.5;
+
   final GlowAtlas atlas;
   final ParticlePool particles = ParticlePool();
   final ProgressStore store;
@@ -44,7 +47,7 @@ class GameController extends ChangeNotifier implements WorldFx {
   GameController(this.atlas, this.store);
 
   // ── 화면 전환 요청 (GameScreen이 채운다) ──
-  /// 콜드 오픈(첫 실행의 '룬과 연쇄' 3판)이 끝났다 → 타이틀로.
+  /// 콜드 오픈(첫 실행의 첫 판들)이 끝났다 → 타이틀로.
   VoidCallback? onColdOpenEnd;
 
   /// 본편의 마지막 판 또는 심화 해독 한 판을 풀었다 → 그 유물의 회로(스테이지 선택)로.
@@ -59,15 +62,14 @@ class GameController extends ChangeNotifier implements WorldFx {
   /// 이 판의 남은 시도 (무제한이면 -1)와 최대 시도.
   int attemptsLeft = -1, attemptsMax = 0;
 
-  /// 남은 시도 눈금을 보여 주는 남은 시간(초). 실패 직후와 (시도를 이미 쓴 판에) 들어올 때만 잠깐 보인다.
+  /// 남은 시도 눈금을 보여 주는 남은 시간(초).
   double attemptShowT = 0;
 
   // ── 레이아웃 (픽셀) ──
   double width = 0, height = 0, boardSize = 0, ox = 0, oy = 0;
   double get runeRadius => math.max(20, boardSize * 0.06);
 
-  /// 탭 판정 반경. 보이는 룬 크기와 별개로 잡는다 (기존 1.5배 → 1.2배 키운 1.8배).
-  /// 최소 24 → 판정 지름 48dp 보장. 원이 겹쳐도 nodeAt이 가장 가까운 룬 하나만 고른다.
+  /// 터치 판정 반경. 최소 24 → 판정 지름 48dp 보장. 원이 겹쳐도 nodeAt이 가장 가까운 룬 하나만 고른다.
   static const hitScale = 1.8;
   double get hitRadius => math.max(24, runeRadius * hitScale);
 
@@ -83,83 +85,92 @@ class GameController extends ChangeNotifier implements WorldFx {
     oy = (h - boardSize) / 2 + h * 0.02;
   }
 
-  /// 정규화 좌표 → 픽셀
   double px(double nx) => ox + nx * boardSize;
   double py(double ny) => oy + ny * boardSize;
+  Offset pos(int i) => Offset(px(level.nodes[i].x), py(level.nodes[i].y));
 
   // ── 진행 ──
   int levelIdx = 0;
-  final Map<int, Level> _genCache = {};
-
   late Level level;
   late World world;
   late List<NodeVis> vis;
-  late List<EdgeVis> edgeVis;
-  int taps = 0, cuts = 0, shells = 0, maxTaps = 0, maxCuts = 0, maxShells = 0;
+  late List<LineVis> lineVis;
+
+  /// 남은 예산과 판의 예산.
+  int cuts = 0, links = 0, shells = 0, maxCuts = 0, maxLinks = 0, maxShells = 0;
   PlayState state = PlayState.play;
   double stateT = 0, idleT = 0, clock = 0, time = 0;
   int chainStep = 0;
-  double shakeT = 0, hudShakeTap = 0, hudShakeCut = 0, hudShakeShell = 0, winRing = 0, failFlash = 0, levelFade = 0;
+  double shakeT = 0, hudShakeCut = 0, hudShakeLink = 0, hudShakeShell = 0, winRing = 0, failFlash = 0, levelFade = 0;
   bool _lastFailed = false;
   double _acc = 0;
 
-  /// 끌고 있는 보호막 껍데기의 화면 위치. null이면 끌고 있지 않다.
+  /// 해방했는가 (연쇄 중이거나 판정 대기).
+  bool get released => world.released;
+
+  /// 준비 중(해방 전)이고 입력을 받을 수 있는가.
+  bool get preparing => state == PlayState.play && !world.released && !cardOpen;
+
+  /// 연쇄가 멎고 핵이 덜 찬 채 기다린 시간 (잠깐 보여 준 뒤 실패로).
+  double _settleT = 0;
+
+  // ── 길게 누르기(해방) ──
+  /// 누르고 있는 기원 룬 (-1이면 없음)과 차오른 정도 0~1.
+  int holdNode = -1;
+  double holdT = 0;
+  double _pressTick = 0;
+
+  // ── 끌기 ──
+  /// 끌고 있는 껍데기의 화면 위치 (null이면 없음). [shellFrom]: -1 수호 룬에서, i면 룬 i에서 집어 든 것.
   Offset? shellDrag;
+  int shellFrom = -1;
 
-  /// 끌고 있는 정화 룬. -1이면 끌고 있지 않다.
+  /// 점선을 따라 끌고 있는 출발 룬 (-1이면 없음)과 손가락 위치.
+  int linkFrom = -1;
+  Offset? linkPos;
+
+  /// 끌고 있는 정화 룬 (-1이면 없음). [orbSlot] 0은 출발점(놓으면 거둠), j는 경로 j-1번째 룬.
   int orbDrag = -1;
-
-  /// 구슬이 붙은 칸. 0은 출발점(놓으면 취소), j는 경로의 j-1번째 룬(놓으면 거기서 터진다).
   int orbSlot = 0;
-
-  /// 그려지는 구슬 위치(칸 단위). [orbSlot]을 경로를 따라 부드럽게 따라간다.
   double orbShown = 0;
 
-  /// 이 판에 들어온 뒤 3단계 힌트(정확한 한 수)를 보지 않았는가. 다시 하기·실패로는 지워지지 않는다.
+  /// 이 판에 들어온 뒤 3단계 힌트를 보지 않았는가, 실패한 해방 수 (완벽 해독 조건).
   bool _noExactHint = true;
+  int _failsHere = 0;
 
-  /// 최소 탭 수. 게임에서 주는 탭은 여기에 [tapSlack]을 더한 [maxTaps]이고, 이만큼으로 풀면 완벽이다.
-  int parTaps = 0;
-
-  /// 방금 푼 판이 완벽 해독인가 (클리어 연출과 기록에 쓴다).
+  /// 방금 푼 판이 완벽 해독인가.
   bool winPerfect = false;
 
   // ── 힌트 ──
-  // 도입(튜토리얼) 판은 잠시 가만히 있으면 길잡이가 저절로 뜬다. 그 밖의 판은 힌트 버튼을 눌러야 하고,
+  // 도입 판은 가만히 있으면 길잡이가 저절로 뜬다. 그 밖의 판은 힌트 버튼을 눌러야 하고,
   // 누를 때마다 한 단계씩 구체적이 된다: 1 행동의 종류 → 2 정답이 속한 대칭 자리들 → 3 정확한 한 수.
   static const int maxHintLevel = 3;
   int hintLevel = 0;
   Move? hintMove;
   bool hintBusy = false;
-
-  /// 힌트 결과 안내 (더 풀 수 없음 / 계산 못 함). null이면 안내 없음.
   HintStatus? hintNotice;
   double _hintNoticeT = 0;
   int _hintToken = 0;
-  final List<int> _doneTaps = [], _doneShells = [], _doneLaunches = [];
+  Move? _guide; // 도입 판의 길잡이 (준비 상태가 바뀌면 다시 구한다)
+  bool _guideStale = true;
 
-  /// 고리 한 겹이 깨진 적 있는 룬. 이 룬이 깨지면 마지막 겹이다(굴절이 씌운 고리 포함).
+  /// 고리 한 겹이 깨진 적 있는 룬. 이 룬이 깨지면 마지막 겹이다.
   final Set<int> _ringHit = {};
 
-  /// 힘이 아직 이동 중이면 힌트를 계산할 수 없다 (결과가 정해지지 않았다).
-  bool get canHint => !isTutorial && state == PlayState.play && !cardOpen && !hintBusy && world.queue.isEmpty;
+  bool get canHint => !isTutorial && preparing && !hintBusy;
 
   /// 첫 실행의 콜드 오픈 중인가.
   bool coldOpen = false;
-
-  /// 화면 전환을 요청한 뒤. 화면이 닫히는 동안 같은 요청이 반복되지 않게 시뮬레이션을 멈춘다.
   bool _exited = false;
 
   bool get isTutorial => level.isTutorial;
 
-  /// 콜드 오픈이 끝나는 자리: 첫 개념('tap') 튜토리얼 다음 판.
-  static final int coldOpenEnd = campaign.indexWhere((s) => s.level.lesson != 'tap');
+  /// 콜드 오픈이 끝나는 자리.
+  static int get coldOpenEnd => coldOpenCount;
 
-  bool get _coldOpenFirst => coldOpen && levelIdx == 0 && !store.hasSeen('tap');
+  bool get _coldOpenFirst => coldOpen && levelIdx == 0;
 
-  /// 캠페인 안이면 현재 자리, 캠페인을 넘어선 데일리 구간이면 null.
-  StageRef? get stage => levelIdx < campaign.length ? campaign[levelIdx] : null;
-  Hint? get hint => level.hint;
+  StageRef get stage => campaign[levelIdx];
 
   // ── 설명 카드 ──
   final List<String> cardQueue = [];
@@ -169,81 +180,104 @@ class GameController extends ChangeNotifier implements WorldFx {
   String? get currentCard => cardQueue.isEmpty ? null : cardQueue.first;
   int get cardIndex => cardTotal - cardQueue.length + 1;
 
-  String get _dayKey {
-    final d = DateTime.now();
-    return '${d.year}-${d.month}-${d.day}';
-  }
-
-  Level levelAt(int i) {
-    if (i < campaign.length) return campaign[i].level;
-    final k = i - campaign.length;
-    return _genCache.putIfAbsent(k, () {
-      for (var v = 0; v < 20; v++) {
-        final g = generateLevel('$_dayKey#$k/$v', k);
-        if (g != null) return g;
-      }
-      return handLevels.last;
-    });
-  }
-
   /// 화면에서 판에 들어올 때 부른다.
   void start(int i, {bool coldOpen = false}) {
     this.coldOpen = coldOpen;
     _exited = false;
     _noExactHint = true;
+    _failsHere = 0;
     _lastFailed = false;
     load(i);
   }
 
-  /// 데일리(캠페인 뒤 끝없는 생성 판)의 첫 자리.
-  static int get dailyStart => campaign.length;
-
   void load(int i) {
-    levelIdx = math.max(0, i);
+    levelIdx = i.clamp(0, campaign.length - 1).toInt();
     store.setLastStage(levelIdx);
-    level = levelAt(levelIdx);
+    level = campaign[levelIdx].level;
     world = World(level, this);
-    Sfx.setTheme(relic: stage?.chapter.id ?? 0, erode: stage?.face == Face.erode);
+    Sfx.setTheme(relic: stage.chapter.id, erode: stage.face == Face.erode);
     vis = List.generate(level.nodes.length, (k) => NodeVis(k % 4));
-    edgeVis = List.generate(level.edges.length, (_) => EdgeVis());
-    parTaps = level.taps;
-    taps = maxTaps = parTaps + tapSlack(stage?.phase);
+    lineVis = List.generate(level.lineCount, (_) => LineVis());
     cuts = maxCuts = level.cuts;
+    links = maxLinks = level.links;
     shells = maxShells = level.shells;
-    final st0 = stage;
-    attemptsMax = st0 == null ? 0 : ProgressStore.attemptsMax(st0);
-    attemptsLeft = st0 == null ? -1 : store.attemptsLeft(st0);
+    attemptsMax = ProgressStore.attemptsMax(stage);
+    attemptsLeft = store.attemptsLeft(stage);
     attemptShowT = attemptsMax > 0 && attemptsLeft < attemptsMax ? 2.5 : 0;
-    shellDrag = null;
-    orbDrag = -1;
+    _resetGestures();
     _clearHint();
-    _doneTaps.clear();
-    _doneShells.clear();
-    _doneLaunches.clear();
     _ringHit.clear();
     hintNotice = null;
     state = PlayState.play;
     stateT = 0;
-    // 튜토리얼에서 실패한 직후에는 길잡이를 바로 보여준다 (차감 없음)
+    _settleT = 0;
+    // 도입 판에서 실패한 직후에는 길잡이를 바로 보여준다
     idleT = (isTutorial && _lastFailed) ? hintDelay - 0.4 : 0;
-    // 콜드 오픈 첫 판: 설명 없이 길잡이만 바로 보여 첫 터치를 유도한다. 카드는 다음 판에서 뜬다.
     final coldFirst = _coldOpenFirst;
-    if (coldFirst) idleT = hintDelay;
+    if (coldFirst) idleT = hintDelay; // 콜드 오픈 첫 판: 설명 없이 길잡이만 바로
     _lastFailed = false;
     clock = 0;
-    world.now = 0;
     chainStep = 0;
     winRing = 0;
     levelFade = 1;
     particles.clear();
-    final fresh = mechanicsOf(level).where((m) => !store.hasSeen(m)).toList();
-    // 첫 뒷면 판: VII에서 배운 붉은 선·정화 룬 규칙을 한 번 다시 보여 준다 (같은 문양에 이 규칙이 섞였다는 신호).
-    if (stage?.face == Face.erode && !store.hasSeen(ProgressStore.seenErodeFirst)) {
+    _sayT = 0;
+    // 설명 카드는 한 판에 한 장까지: 도입 판이 가르치는 규칙 하나를 처음 한 번만. 나머지 규칙은 해 보며 겪고,
+    // HUD를 길게 눌러 볼 수 있다. 콜드 오픈은 카드 없이 길잡이와 한 줄 안내(caption)로만 가르친다.
+    final fresh = <String>[];
+    final lesson = stage.phase == Phase.intro ? level.lesson : null;
+    if (lesson != null && mechanicInfo.containsKey(lesson) && !store.hasSeen(lesson)) fresh.add(lesson);
+    if (stage.face == Face.erode && !store.hasSeen(ProgressStore.seenErodeFirst)) {
       store.markSeen(ProgressStore.seenErodeFirst);
-      if (!fresh.contains('purify')) fresh.add('purify');
+      if (!store.hasSeen('purify')) fresh.add('purify');
     }
-    if (fresh.isNotEmpty && !coldFirst) openCard(fresh, markSeen: true);
+    if (coldOpen) {
+      fresh.forEach(store.markSeen);
+    } else if (fresh.isNotEmpty) {
+      openCard(fresh.toSet().toList(), markSeen: true);
+    }
     notifyListeners();
+  }
+
+  /// 실패한 해방 뒤: 연쇄만 되돌리고 준비해 둔 것(끊은 선·이은 선·껍데기·구슬)은 그대로 둔다.
+  void _rearm() {
+    final old = world;
+    world = World(level, this);
+    for (var k = 0; k < old.baseLines; k++) {
+      if (old.cut[k]) world.cutEdge(k);
+    }
+    for (var j = 0; j < level.slots.length; j++) {
+      if (!old.off[old.baseLines + j]) world.link(j);
+    }
+    for (var i = 0; i < level.nodes.length; i++) {
+      for (var s = 0; s < old.shell[i]; s++) {
+        world.addShell(i);
+      }
+      if (old.drop[i] >= 0) world.setDrop(i, old.drop[i]);
+    }
+    for (final v in vis) {
+      v.core = 0;
+    }
+    _ringHit.clear();
+    _resetGestures();
+    _clearHint();
+    state = PlayState.play;
+    stateT = 0;
+    _settleT = 0;
+    clock = 0;
+    chainStep = 0;
+    idleT = isTutorial ? hintDelay - 0.4 : 0;
+    notifyListeners();
+  }
+
+  void _resetGestures() {
+    holdNode = -1;
+    holdT = 0;
+    shellDrag = null;
+    shellFrom = -1;
+    linkFrom = -1;
+    linkPos = null;
+    orbDrag = -1;
   }
 
   void openCard(List<String> list, {required bool markSeen}) {
@@ -267,11 +301,8 @@ class GameController extends ChangeNotifier implements WorldFx {
   /// 클리어 연출이 끝난 뒤: 기록하고 다음 판 또는 다른 화면으로.
   void _afterWin() {
     final st = stage;
-    _noExactHint = true; // 다음 판은 새로 시작한다
-    if (st == null) {
-      load(levelIdx + 1); // 데일리: 계속 이어진다
-      return;
-    }
+    _noExactHint = true;
+    _failsHere = 0;
     store.markCleared(st, perfect: winPerfect);
     if (store.erodeRevealPending.isNotEmpty) {
       final cb = onErodeReveal;
@@ -303,10 +334,39 @@ class GameController extends ChangeNotifier implements WorldFx {
         return;
       }
     }
-    load(next);
+    if (next < campaign.length) load(next);
   }
 
   void showHelp() => openCard(mechanicsOf(level), markSeen: false);
+
+  // ── 한 줄 안내 ──
+  // 카드 대신 화면 아래에 잠깐 뜨는 한 줄. 처음 겪은 일(저주에 닿아 실패 등)을 바로 뒤에 한 번 짚고,
+  // 도입 판에서는 길잡이가 가리키는 동작을 함께 적는다. 한 번에 한 줄만 보인다.
+  static const _guideCaption = {
+    MoveKind.release: '기원 룬을 길게 누르세요',
+    MoveKind.cut: '선을 가로질러 그어 끊으세요',
+    MoveKind.link: '점선을 따라 룬에서 룬으로 끌어 이으세요',
+    MoveKind.shell: '수호 룬의 껍데기를 끌어 룬에 씌우세요',
+    MoveKind.launch: '정화 구슬을 끌어 길 위의 룬에 놓으세요',
+  };
+  String? _say;
+  double _sayT = 0;
+
+  /// 처음 겪은 일을 한 번만 짚는다. 도입 판이면 안내가 떠 있는 동안 길잡이는 기다린다.
+  void _sayOnce(String id, String text) {
+    if (store.hasSeen('say-$id')) return;
+    store.markSeen('say-$id');
+    _say = text;
+    _sayT = 2.8;
+  }
+
+  /// 지금 화면 아래에 보일 한 줄 (없으면 null).
+  String? get caption {
+    if (_sayT > 0) return _say;
+    if (!isTutorial) return null;
+    final v = hintView;
+    return v == null ? null : _guideCaption[v.move.kind];
+  }
 
   void restart() {
     load(levelIdx);
@@ -332,36 +392,64 @@ class GameController extends ChangeNotifier implements WorldFx {
     return best;
   }
 
-  /// 탭 (드래그 없이 손을 뗐을 때)
+  /// 손가락이 닿은 순간: 룬이 살짝 눌린다 (감각 계획 2단계). 누르는 것 자체로는 아무 일도 없다.
+  void touchDown(double x, double y) {
+    if (cardOpen || state != PlayState.play) return;
+    final i = nodeAt(x, y);
+    if (i >= 0) vis[i].press = 1;
+  }
+
+  /// 탭 (드래그 없이 손을 뗐을 때). V2에서 탭은 동작이 아니다 — 룬이 살짝 흔들릴 뿐.
   void tapAt(double x, double y) {
     if (cardOpen || state != PlayState.play) return;
     final i = nodeAt(x, y);
     if (i < 0) return;
-    final t = world.typeOf(i); // 정화된 저주는 봉인 룬
     idleT = 0;
-    if (t == RuneType.purifier || t == RuneType.deflect || t == RuneType.warden) {
-      // 정화 룬은 끌어서 쓴다 (beginOrbDrag)
-      vis[i].wob = 1;
-    } else if (t == RuneType.seal && world.broken[i]) {
-      // 이미 깨진 룬
-    } else if (t == RuneType.seal && taps <= 0) {
-      hudShakeTap = 0.4;
-      vis[i].wob = 1;
-      Sfx.play(SfxEvent.denied);
-    } else {
-      if (t == RuneType.seal) {
-        taps--;
-        chainStep = 0;
-      }
-      world.now = clock;
-      if (world.tap(i) && t == RuneType.seal) _doneTaps.add(i);
-      _clearHint();
-    }
+    vis[i].wob = 1;
   }
 
-  /// 드래그 중 이전 점 → 현재 점 선분으로 선 끊기 시도
+  // 길게 누르기 → 해방
+  /// 포인터가 해방 전 기원 룬 위에서 내려왔으면 누르기를 시작하고 true.
+  bool beginHold(double x, double y) {
+    if (!preparing) return false;
+    final i = nodeAt(x, y);
+    if (i < 0 || !level.nodes[i].isSource) return false;
+    holdNode = i;
+    holdT = 0;
+    _pressTick = 0;
+    idleT = 0;
+    Sfx.play(SfxEvent.press);
+    return true;
+  }
+
+  void cancelHold() {
+    if (holdNode < 0) return;
+    holdNode = -1;
+    holdT = 0;
+  }
+
+  void _release() {
+    final s = holdNode;
+    holdNode = -1;
+    holdT = 0;
+    if (!preparing) return;
+    _clearHint();
+    idleT = 0;
+    clock = 0;
+    chainStep = 0;
+    _settleT = 0;
+    world.release();
+    if (s >= 0) {
+      vis[s].flash = 1;
+      particles.emit(px(level.nodes[s].x), py(level.nodes[s].y), 24, GlowColor.gold, boardSize * 0.3, runeRadius * 0.34, 0.7);
+    }
+    Sfx.play(SfxEvent.release);
+    notifyListeners();
+  }
+
+  /// 드래그 중 이전 점 → 현재 점 선분으로 선 끊기 시도 (해방 전만).
   void slash(double x0, double y0, double x1, double y1) {
-    if (cardOpen || state != PlayState.play) return;
+    if (!preparing) return;
     for (var k = 0; k < level.edges.length; k++) {
       if (world.cut[k]) continue;
       final ed = level.edges[k];
@@ -369,6 +457,15 @@ class GameController extends ChangeNotifier implements WorldFx {
       final bx = px(level.nodes[ed.b].x), by = py(level.nodes[ed.b].y);
       final t = segCross(ax, ay, bx, by, x0, y0, x1, y1);
       if (t == null) continue;
+      if (world.cursed[k]) {
+        // 붉은 선은 끊을 수 없다
+        if (hudShakeCut <= 0) {
+          lineVis[k].purT = 0.6;
+          Sfx.play(SfxEvent.denied);
+          hudShakeCut = 0.4;
+        }
+        continue;
+      }
       if (cuts <= 0) {
         if (hudShakeCut <= 0) {
           hudShakeCut = 0.4;
@@ -376,19 +473,10 @@ class GameController extends ChangeNotifier implements WorldFx {
         }
         continue;
       }
-      if (!world.cutEdge(k)) {
-        // 붉은 선은 끊을 수 없다
-        if (hudShakeCut <= 0) {
-          edgeVis[k].purT = 0.6;
-          Sfx.play(SfxEvent.denied);
-          hudShakeCut = 0.4;
-        }
-        continue;
-      }
+      if (!world.cutEdge(k)) continue;
       cuts--;
-      _clearHint();
-      idleT = 0;
-      final ev = edgeVis[k];
+      _moved();
+      final ev = lineVis[k];
       ev.cutT = 1;
       ev.cx = ax + (bx - ax) * t;
       ev.cy = ay + (by - ay) * t;
@@ -397,30 +485,166 @@ class GameController extends ChangeNotifier implements WorldFx {
     }
   }
 
-  // ── 정화 룬 구슬 끌기 ──
-  /// 포인터가 아직 쓰지 않은 정화 룬 위에서 내려왔으면 true (이 제스처는 선 끊기가 아니다).
-  /// 힘이 흐르는 동안에는 보낼 수 없다. 솔버처럼 정화는 힘이 멎은 상태에서만 일어난다.
-  bool beginOrbDrag(double x, double y) {
-    if (cardOpen || state != PlayState.play) return false;
+  // 룬에서 시작한 끌기: 점선 잇기 / 이은 선 되돌리기 / 씌운 껍데기 옮기기
+  /// 룬 [i]에 점선 자리(이었든 안 이었든)가 닿아 있는가.
+  bool hasSlot(int i) => level.slots.any((s) => s.touches(i));
+
+  /// 룬 [a]와 [b] 사이의 점선 자리 번호 (없으면 -1).
+  int slotBetween(int a, int b) {
+    for (var j = 0; j < level.slots.length; j++) {
+      final s = level.slots[j];
+      if ((s.a == a && s.b == b) || (s.a == b && s.b == a)) return j;
+    }
+    return -1;
+  }
+
+  /// 포인터가 점선이 닿은 룬이나 껍데기를 쓴 룬 위에서 내려왔으면 끌기를 시작하고 true (이 제스처는 선 끊기가 아니다).
+  bool beginRuneDrag(double x, double y) {
+    if (!preparing) return false;
     final i = nodeAt(x, y);
-    if (i < 0 || !level.nodes[i].isPurifier || world.spent[i]) return false;
+    if (i < 0) return false;
+    final o = level.nodes[i];
+    if (o.isWarden || o.isPurifier) return false;
+    final slot = hasSlot(i), shelled = world.shell[i] > 0;
+    if (!slot && !shelled) return false;
     idleT = 0;
-    if (world.queue.isNotEmpty) {
-      vis[i].wob = 1;
-      Sfx.play(SfxEvent.denied);
-    } else {
-      orbDrag = i;
-      orbSlot = 0;
-      orbShown = 0;
+    if (slot) {
+      linkFrom = i;
+      linkPos = Offset(x, y);
+    }
+    if (shelled) {
+      shellFrom = i;
+      shellDrag = Offset(x, y);
+      Sfx.play(SfxEvent.shellPick);
     }
     return true;
   }
 
+  void moveRuneDrag(double x, double y) {
+    if (linkFrom >= 0) linkPos = Offset(x, y);
+    if (shellDrag != null) shellDrag = Offset(x, y);
+  }
+
+  void endRuneDrag(double x, double y) {
+    final from = linkFrom >= 0 ? linkFrom : shellFrom;
+    final wasLink = linkFrom >= 0, wasShell = shellDrag != null && shellFrom >= 0;
+    cancelRuneDrag();
+    if (!preparing || from < 0) return;
+    final t = nodeAt(x, y);
+    if (t == from) return; // 제자리에 놓음
+    final j = t >= 0 ? slotBetween(from, t) : -1;
+    if (wasLink && j >= 0) {
+      _toggleLink(j);
+      return;
+    }
+    if (wasShell) _moveShell(from, t);
+  }
+
+  void cancelRuneDrag() {
+    linkFrom = -1;
+    linkPos = null;
+    shellDrag = null;
+    shellFrom = -1;
+  }
+
+  void _toggleLink(int j) {
+    final k = world.baseLines + j;
+    if (world.off[k]) {
+      if (links <= 0) {
+        hudShakeLink = 0.4;
+        Sfx.play(SfxEvent.denied);
+        return;
+      }
+      world.link(j);
+      links--;
+      lineVis[k].linkT = 1;
+      final s = level.slots[j];
+      final m = (pos(s.a) + pos(s.b)) / 2;
+      particles.emit(m.dx, m.dy, 10, GlowColor.cyan, boardSize * 0.14, runeRadius * 0.24, 0.45);
+    } else {
+      world.unlink(j);
+      links++;
+      lineVis[k].linkT = 0;
+    }
+    _moved();
+    Sfx.play(SfxEvent.link);
+  }
+
+  /// 룬 [from]의 껍데기 한 겹을 [to]로 옮긴다. [to]가 수호 룬이거나 빈 곳·씌울 수 없는 곳이면 수호 룬으로 돌려놓는다.
+  void _moveShell(int from, int to) {
+    if (!world.removeShell(from)) return;
+    if (to >= 0 && !level.nodes[to].isWarden && world.addShell(to)) {
+      vis[to].flash = 0.8;
+      particles.emit(px(level.nodes[to].x), py(level.nodes[to].y), 10, GlowColor.silver, boardSize * 0.16, runeRadius * 0.26, 0.5);
+      Sfx.play(SfxEvent.shellPlace);
+    } else {
+      shells++;
+      Sfx.play(SfxEvent.shellPick);
+    }
+    _moved();
+  }
+
+  // 수호 룬에서 껍데기 끌기
+  /// 포인터가 수호 룬 위에서 내려왔으면 true (이 제스처는 선 끊기가 아니다).
+  bool beginShellDrag(double x, double y) {
+    if (!preparing) return false;
+    final i = nodeAt(x, y);
+    if (i < 0 || !level.nodes[i].isWarden) return false;
+    idleT = 0;
+    if (shells <= 0) {
+      hudShakeShell = 0.4;
+      vis[i].wob = 1;
+      Sfx.play(SfxEvent.denied);
+    } else {
+      shellFrom = -1;
+      shellDrag = Offset(x, y);
+      Sfx.play(SfxEvent.shellPick);
+    }
+    return true;
+  }
+
+  void moveShellDrag(double x, double y) {
+    if (shellDrag != null) shellDrag = Offset(x, y);
+  }
+
+  void endShellDrag(double x, double y) {
+    if (shellDrag == null) return;
+    shellDrag = null;
+    if (!preparing) return;
+    final i = nodeAt(x, y);
+    if (i < 0 || level.nodes[i].isWarden) return;
+    if (!world.addShell(i)) {
+      vis[i].wob = 1;
+      Sfx.play(SfxEvent.denied);
+      return;
+    }
+    shells--;
+    _moved();
+    vis[i].flash = 0.8;
+    particles.emit(px(level.nodes[i].x), py(level.nodes[i].y), 10, GlowColor.silver, boardSize * 0.16, runeRadius * 0.26, 0.5);
+    Sfx.play(SfxEvent.shellPlace);
+  }
+
+  void cancelShellDrag() {
+    shellDrag = null;
+    shellFrom = -1;
+  }
+
+  // 정화 룬 구슬 끌기
+  /// 포인터가 정화 룬 위에서 내려왔으면 true. 구슬을 경로 위 칸에 놓아 두면 해방 순간 거기서 터진다.
+  bool beginOrbDrag(double x, double y) {
+    if (!preparing) return false;
+    final i = nodeAt(x, y);
+    if (i < 0 || !level.nodes[i].isPurifier || level.nodes[i].path.isEmpty) return false;
+    idleT = 0;
+    orbDrag = i;
+    orbSlot = world.drop[i] + 1;
+    orbShown = orbSlot.toDouble();
+    return true;
+  }
+
   /// 구슬 경로의 칸들: 출발점(정화 룬) 다음에 경로의 룬들.
-  List<Offset> orbStops(int p) => [
-        Offset(px(level.nodes[p].x), py(level.nodes[p].y)),
-        for (final q in level.nodes[p].path) Offset(px(level.nodes[q].x), py(level.nodes[q].y)),
-      ];
+  List<Offset> orbStops(int p) => [pos(p), for (final q in level.nodes[p].path) pos(q)];
 
   /// 구슬을 손가락에서 가장 가까운 경로 위 칸에 붙인다.
   void moveOrbDrag(double x, double y) {
@@ -444,80 +668,52 @@ class GameController extends ChangeNotifier implements WorldFx {
     }
   }
 
-  /// 놓은 칸에서 바로 터진다. 출발점이면 취소.
+  /// 놓은 칸에 구슬을 둔다 (출발점이면 거둔다).
   void endOrbDrag(double x, double y) {
     if (orbDrag < 0) return;
     moveOrbDrag(x, y);
     final p = orbDrag;
     orbDrag = -1;
-    if (cardOpen || state != PlayState.play || orbSlot == 0) return;
-    if (world.purifyAt(p, orbSlot - 1)) {
-      _clearHint();
-      idleT = 0;
+    if (!preparing) return;
+    if (world.drop[p] == orbSlot - 1) return;
+    if (world.setDrop(p, orbSlot - 1)) {
+      _moved();
+      if (orbSlot > 0) Sfx.play(SfxEvent.shellPlace);
     }
   }
 
   void cancelOrbDrag() => orbDrag = -1;
 
-  /// 그려지는 구슬의 화면 위치. 끌고 있지 않으면 null.
-  Offset? get orbPos {
-    if (orbDrag < 0) return null;
-    final stops = orbStops(orbDrag);
-    final j = math.min(stops.length - 2, orbShown.floor());
-    return Offset.lerp(stops[j], stops[j + 1], orbShown - j);
-  }
-
-  // ── 보호막 껍데기 끌기 ──
-  /// 포인터가 수호 룬 위에서 내려왔으면 true (이 제스처는 선 끊기가 아니다).
-  bool beginShellDrag(double x, double y) {
-    if (cardOpen || state != PlayState.play) return false;
-    final i = nodeAt(x, y);
-    if (i < 0 || !level.nodes[i].isWarden) return false;
-    idleT = 0;
-    if (shells <= 0) {
-      hudShakeShell = 0.4;
-      vis[i].wob = 1;
-      Sfx.play(SfxEvent.denied);
-    } else {
-      shellDrag = Offset(x, y);
-      Sfx.play(SfxEvent.shellPick);
+  /// 그려지는 구슬의 화면 위치: 끌고 있으면 손가락을 따라가는 칸, 아니면 놓아 둔 칸 (없으면 null).
+  Offset? orbPosOf(int p) {
+    final stops = orbStops(p);
+    if (orbDrag == p) {
+      final j = math.min(stops.length - 2, orbShown.floor());
+      return Offset.lerp(stops[j], stops[j + 1], orbShown - j);
     }
-    return true;
+    final d = world.drop[p];
+    return d >= 0 ? stops[d + 1] : null;
   }
 
-  void moveShellDrag(double x, double y) {
-    if (shellDrag != null) shellDrag = Offset(x, y);
-  }
+  /// 구슬이 [p]의 [slot]칸(0은 출발점)에 있을 때 해방하면 터질 룬 (없으면 -1).
+  int burstAt(int p, int slot) => slot <= 0 ? -1 : world.burstNode(p, slot - 1);
 
-  void endShellDrag(double x, double y) {
-    if (shellDrag == null) return;
-    shellDrag = null;
-    if (cardOpen || state != PlayState.play) return;
-    final i = nodeAt(x, y);
-    if (i < 0 || level.nodes[i].isWarden) return;
-    if (!world.addShell(i)) {
-      vis[i].wob = 1;
-      Sfx.play(SfxEvent.denied);
-      return;
-    }
-    shells--;
-    _doneShells.add(i);
+  /// 준비 동작을 하나 두었다: 힌트를 지우고 길잡이를 다시 구한다.
+  void _moved() {
     _clearHint();
     idleT = 0;
-    vis[i].flash = 0.8;
-    final n = level.nodes[i];
-    particles.emit(px(n.x), py(n.y), 10, GlowColor.silver, boardSize * 0.16, runeRadius * 0.26, 0.5);
-    Sfx.play(SfxEvent.shellPlace);
+    notifyListeners();
   }
-
-  void cancelShellDrag() => shellDrag = null;
 
   void _clearHint() {
     hintLevel = 0;
     hintMove = null;
     _hintToken++; // 계산 중이던 힌트는 버린다
     hintBusy = false;
+    _guideStale = true;
   }
+
+  HintQuery _query() => HintQuery(world: world, cuts: cuts, links: links, shells: shells);
 
   /// 힌트 버튼. 처음 누르면 다음 한 수를 구하고(1단계 표시), 다시 누를 때마다 더 구체적으로 보여준다.
   Future<void> requestHint() async {
@@ -530,10 +726,10 @@ class GameController extends ChangeNotifier implements WorldFx {
       notifyListeners();
       return;
     }
-    final q = HintQuery(world: world, taps: taps, cuts: cuts, shells: shells, doneTaps: List.of(_doneTaps), doneShells: List.of(_doneShells), doneLaunches: List.of(_doneLaunches));
+    final q = _query();
     final token = ++_hintToken;
     // 저장된 풀이를 그대로 따라갈 수 있으면 즉시 끝난다. 아니면 다시 풀어야 하므로 격리에서 돌린다.
-    var r = followPlan(q);
+    final r = followPlan(q);
     HintResult result;
     if (r != null) {
       result = HintResult(HintStatus.move, r, true);
@@ -548,8 +744,7 @@ class GameController extends ChangeNotifier implements WorldFx {
       if (token != _hintToken) return; // 그 사이 판이 바뀌었거나 수를 뒀다
       hintBusy = false;
     }
-    final st = stage;
-    if (st != null) store.addHintUse(st.key);
+    store.addHintUse(stage.key);
     if (result.status == HintStatus.move) {
       hintMove = result.move;
       hintLevel = 1;
@@ -565,69 +760,68 @@ class GameController extends ChangeNotifier implements WorldFx {
 
   /// 화면에 그릴 길잡이. 도입 판은 가만히 있으면 저절로(정확한 한 수), 그 밖은 요청한 힌트의 단계대로.
   ({int level, Move move})? get hintView {
-    if (state != PlayState.play || shellDrag != null) return null;
+    if (!preparing || shellDrag != null || linkFrom >= 0 || orbDrag >= 0 || holdNode >= 0) return null;
     if (isTutorial) {
       if (idleT < hintDelay) return null;
-      final h = level.hint;
-      if (h == null) return null;
-      if (h.launch != null && !world.spent[h.launch!] && world.walkTarget[h.launch!] < 0) {
-        final planned = level.plan?.launches ?? const [];
-        var at = level.nodes[h.launch!].path.length - 1;
-        for (var j = 0; j + 1 < planned.length; j += 2) {
-          if (planned[j] == h.launch) at = planned[j + 1];
-        }
-        return (level: maxHintLevel, move: Move(MoveKind.launch, h.launch!, at));
+      if (_guideStale) {
+        // 도입 판은 작아서 바로 풀린다
+        final r = findHint(_query());
+        _guide = r.status == HintStatus.move ? r.move : null;
+        _guideStale = false;
       }
-      if (h.shell != null && shells > 0) return (level: maxHintLevel, move: Move(MoveKind.shell, h.shell!));
-      if (h.cut != null && cuts > 0 && !world.cut[h.cut!]) return (level: maxHintLevel, move: Move(MoveKind.cut, h.cut!));
-      if (h.tap != null && taps > 0 && !world.broken[h.tap!]) return (level: maxHintLevel, move: Move(MoveKind.tap, h.tap!));
-      return null;
+      final m = _guide;
+      return m == null ? null : (level: maxHintLevel, move: m);
     }
     final m = hintMove;
     return m == null || hintLevel == 0 ? null : (level: hintLevel, move: m);
   }
 
-  /// 2단계 힌트가 가리키는 자리들: 정답과 대칭으로 겹치는 룬(또는 선) 가운데 지금 둘 수 있는 것.
-  /// 대칭 정보가 없는 판(도입·데일리)은 정답과 그 이웃으로 대신한다.
+  /// 2단계 힌트가 가리키는 자리들: 정답과 대칭으로 겹치는 룬(또는 선·점선 자리) 가운데 지금 둘 수 있는 것.
+  /// 끊기는 선 번호, 잇기는 점선 자리 번호, 껍데기·정화·해방은 룬 번호. 대칭 정보가 없는 판(도입)은 정답과 그 이웃으로 대신한다.
   List<int> hintGroup(Move m) {
-    final baked = stage?.baked;
-    if (m.kind == MoveKind.cut) {
-      final orb = baked?.edgeOrbit;
-      final out = <int>[];
-      for (var k = 0; k < level.edges.length; k++) {
-        if (world.cut[k]) continue;
-        final same = orb != null ? orb[k] == orb[m.index] : (level.edges[k].touches(level.edges[m.index].a) || level.edges[k].touches(level.edges[m.index].b));
-        if (same) out.add(k);
-      }
-      return out;
+    final baked = stage.baked;
+    switch (m.kind) {
+      case MoveKind.cut:
+      case MoveKind.link:
+        final orb = baked?.lineOrbit;
+        final target = m.kind == MoveKind.cut ? m.index : world.baseLines + m.index;
+        bool touches(int k, int t) =>
+            world.lineA[k] == world.lineA[t] || world.lineB[k] == world.lineB[t] || world.lineA[k] == world.lineB[t] || world.lineB[k] == world.lineA[t];
+        final out = <int>[];
+        for (var k = 0; k < level.lineCount; k++) {
+          final isSlot = world.isSlot(k);
+          if (m.kind == MoveKind.cut ? (isSlot || world.cut[k] || world.cursed[k]) : (!isSlot || !world.off[k])) continue;
+          final same = orb != null ? orb[k] == orb[target] : (k == target || touches(k, target));
+          if (same) out.add(isSlot ? k - world.baseLines : k);
+        }
+        return out;
+      case MoveKind.release:
+        return [m.index];
+      case MoveKind.shell:
+      case MoveKind.launch:
+        final orb = baked?.nodeOrbit;
+        final out = <int>[];
+        for (var i = 0; i < level.nodes.length; i++) {
+          final n = level.nodes[i];
+          if (m.kind == MoveKind.launch ? !n.isPurifier : (n.isInert || n.isCore || n.isSource)) continue;
+          final same = orb != null ? orb[i] == orb[m.index] : (i == m.index || world.inc[i].any((k) => world.otherEnd(k, i) == m.index));
+          if (same) out.add(i);
+        }
+        return out;
     }
-    final orb = baked?.nodeOrbit;
-    final out = <int>[];
-    for (var i = 0; i < level.nodes.length; i++) {
-      final n = level.nodes[i];
-      if (m.kind == MoveKind.launch) {
-        if (!n.isPurifier || world.spent[i]) continue;
-      } else {
-        if (n.isInert) continue;
-        if (m.kind == MoveKind.tap && (!world.isSealAt(i) || world.broken[i])) continue;
-      }
-      final same = orb != null ? orb[i] == orb[m.index] : (i == m.index || level.edges.any((ed) => ed.touches(i) && ed.touches(m.index)));
-      if (same) out.add(i);
-    }
-    return out;
   }
 
   // ── 연출 훅 (World → 화면) ──
   @override
-  void onPurify(int p, int at, List<int> edges, List<int> nodes) {
-    final path = level.nodes[p].path;
-    final i = path.indexOf(at);
-    _doneLaunches.addAll([p, i < 0 ? path.length - 1 : i]);
+  void onRelease(int i) {}
+
+  @override
+  void onPurify(int p, int at, List<int> lines, List<int> nodes) {
     final n = level.nodes[at];
     vis[at].flash = 1;
     particles.emit(px(n.x), py(n.y), 22, GlowColor.mint, boardSize * 0.3, runeRadius * 0.34, 0.7);
-    for (final k in edges) {
-      edgeVis[k].purT = 1;
+    for (final k in lines) {
+      lineVis[k].purT = 1;
     }
     for (final i in nodes) {
       vis[i].flash = 1;
@@ -636,7 +830,7 @@ class GameController extends ChangeNotifier implements WorldFx {
       particles.emit(px(o.x), py(o.y), 8, GlowColor.mint, boardSize * 0.14, runeRadius * 0.26, 0.5);
     }
     Sfx.play(SfxEvent.purifierBurst);
-    if (edges.isNotEmpty || nodes.isNotEmpty) Sfx.play(SfxEvent.purified, haptic: false);
+    if (lines.isNotEmpty || nodes.isNotEmpty) Sfx.play(SfxEvent.purified, haptic: false);
   }
 
   @override
@@ -655,6 +849,22 @@ class GameController extends ChangeNotifier implements WorldFx {
     particles.emit(px(n.x), py(n.y), 20, GlowColor.gold, boardSize * 0.32, runeRadius * 0.32, 0.7);
     Sfx.chainBreak(chainStep, ringed: _ringHit.remove(i));
     chainStep++;
+  }
+
+  @override
+  void onRelay(int i) {
+    vis[i].flash = 0.8;
+    Sfx.play(SfxEvent.chainStep, step: chainStep, haptic: false);
+    chainStep++;
+  }
+
+  @override
+  void onCore(int i, int got) {
+    vis[i].flash = 1;
+    vis[i].core = 1;
+    final n = level.nodes[i];
+    particles.emit(px(n.x), py(n.y), 16, GlowColor.gold, boardSize * 0.22, runeRadius * 0.3, 0.6);
+    Sfx.play(SfxEvent.coreFill, step: got - 1);
   }
 
   @override
@@ -690,39 +900,50 @@ class GameController extends ChangeNotifier implements WorldFx {
     final n = level.nodes[i];
     vis[i].flash = 1;
     for (final k in world.inc[i]) {
-      if (!world.cut[k]) edgeVis[k].vpulse = 1;
+      if (world.isLive(k)) lineVis[k].vpulse = 1;
     }
     particles.emit(px(n.x), py(n.y), 12, GlowColor.violet, boardSize * 0.2, runeRadius * 0.28, 0.5);
     Sfx.play(SfxEvent.deflect);
   }
 
   @override
-  void onFail(int i) {
+  void onFail(int node, int line) => _failRun(node, line);
+
+  /// 해방 실패: 저주·붉은 선에 닿았거나(node/line), 연쇄가 멎었는데 핵이 덜 찼다(둘 다 -1).
+  void _failRun(int node, int line) {
     if (state != PlayState.play) return;
     state = PlayState.fail;
     stateT = 0;
     failFlash = 1;
     shakeT = 0.3;
     _lastFailed = true;
-    shellDrag = null;
-    orbDrag = -1;
-    // 시도 소모. 도입 판은 무제한, 데일리는 아직 기록하지 않는다.
-    final st = stage;
-    if (st != null && attemptsMax > 0) {
-      store.recordFail(st);
-      attemptsLeft = store.attemptsLeft(st);
+    _failsHere++;
+    _resetGestures();
+    // 시도 소모. 도입 판은 무제한.
+    if (attemptsMax > 0) {
+      store.recordFail(stage);
+      attemptsLeft = store.attemptsLeft(stage);
       attemptShowT = 3.0;
     }
-    if (i >= 0) {
-      vis[i].cursed = 1;
-      final n = level.nodes[i];
+    if (node >= 0) {
+      vis[node].cursed = 1;
+      final n = level.nodes[node];
       particles.emit(px(n.x), py(n.y), 26, GlowColor.red, boardSize * 0.35, runeRadius * 0.36, 0.8);
+    }
+    if (line >= 0) lineVis[line].failT = 1;
+    if (node < 0 && line < 0) vis[level.core].cursed = 1; // 핵이 덜 참
+    if (node >= 0) {
+      _sayOnce('curse', '붉은 룬에 힘이 닿으면 실패합니다');
+    } else if (line >= 0) {
+      _sayOnce('red-line', '붉은 선에 힘이 닿으면 실패합니다');
+    } else {
+      _sayOnce('short', '핵의 칸을 모두 채워야 풀립니다');
     }
     Sfx.play(SfxEvent.fail);
   }
 
   void _win() {
-    winPerfect = _noExactHint && maxTaps - taps <= parTaps;
+    winPerfect = _noExactHint && _failsHere == 0;
     state = PlayState.win;
     stateT = 0;
     winRing = 0.001;
@@ -732,7 +953,6 @@ class GameController extends ChangeNotifier implements WorldFx {
   }
 
   // ── 업데이트 ──
-  /// Ticker에서 프레임 경과 시간을 넘긴다.
   void advance(double elapsed) {
     _acc += math.min(0.1, elapsed);
     while (_acc >= step) {
@@ -747,8 +967,8 @@ class GameController extends ChangeNotifier implements WorldFx {
     if (_exited) return;
     levelFade = math.max(0, levelFade - dt * 2.5);
     shakeT = math.max(0, shakeT - dt);
-    hudShakeTap = math.max(0, hudShakeTap - dt);
     hudShakeCut = math.max(0, hudShakeCut - dt);
+    hudShakeLink = math.max(0, hudShakeLink - dt);
     hudShakeShell = math.max(0, hudShakeShell - dt);
     if (_hintNoticeT > 0) {
       _hintNoticeT -= dt;
@@ -762,21 +982,40 @@ class GameController extends ChangeNotifier implements WorldFx {
       v.wob = math.max(0, v.wob - dt * 3);
       v.cursed = math.max(0, v.cursed - dt);
       v.vring = math.max(0, v.vring - dt * 1.4);
+      v.press = math.max(0, v.press - dt * 8);
+      v.core = math.max(0, v.core - dt * 2);
     }
-    // 구슬은 붙은 칸을 경로를 따라 70ms 남짓에 따라잡는다
     if (orbDrag >= 0) orbShown += (orbSlot - orbShown) * (1 - math.exp(-dt / 0.025));
-    for (final ev in edgeVis) {
+    for (final ev in lineVis) {
       ev.purT = math.max(0, ev.purT - dt * 1.2);
       ev.cutT = math.max(0, ev.cutT - dt * 1.6);
       ev.vpulse = math.max(0, ev.vpulse - dt * 1.2);
+      ev.linkT = math.max(0, ev.linkT - dt * 2);
+      ev.failT = math.max(0, ev.failT - dt * 0.8);
     }
     if (cardOpen) {
       particles.update(dt);
       return;
     }
     idleT += dt;
+    if (_sayT > 0) {
+      _sayT -= dt;
+      if (isTutorial) idleT = math.min(idleT, hintDelay - 0.4); // 안내를 읽는 동안 길잡이는 기다린다
+    }
 
-    if (state == PlayState.play) {
+    // 길게 누르기: 원이 차오르는 동안 약하게 반복해 누르는 소리·진동
+    if (holdNode >= 0) {
+      holdT += dt / holdSeconds;
+      vis[holdNode].press = 1;
+      _pressTick += dt;
+      if (_pressTick > 0.12) {
+        _pressTick = 0;
+        Sfx.play(SfxEvent.press);
+      }
+      if (holdT >= 1) _release();
+    }
+
+    if (state == PlayState.play && world.released) {
       clock += dt * speed;
       world.step(clock);
       // 이동 중인 힘의 옅은 꼬리 (2프레임에 1개)
@@ -785,25 +1024,23 @@ class GameController extends ChangeNotifier implements WorldFx {
           final k = math.min(1.0, (clock - q.start) / q.duration);
           final na = level.nodes[q.from], nb = level.nodes[q.to];
           final x = px(na.x + (nb.x - na.x) * k), y = py(na.y + (nb.y - na.y) * k);
-          particles.emit(x, y, 1, q.curse ? GlowColor.violet : GlowColor.gold, 8, runeRadius * 0.2, 0.3);
+          particles.emit(x, y, 1, q.violet ? GlowColor.violet : GlowColor.gold, 8, runeRadius * 0.2, 0.3);
         }
       }
-    }
-    if (state == PlayState.play) {
-      if (world.solved) {
-        _win();
-      } else if (taps == 0 && world.queue.isEmpty) {
-        stateT += dt;
-        if (stateT > 0.8) onFail(-1);
-      } else {
-        stateT = 0;
+      if (state == PlayState.play && world.queue.isEmpty) {
+        if (world.solved) {
+          _win();
+        } else {
+          _settleT += dt;
+          if (_settleT > 0.8) _failRun(-1, -1);
+        }
       }
-    } else {
+    } else if (state != PlayState.play) {
       stateT += dt;
       if (state == PlayState.win) {
         winRing += dt;
         if (stateT > 1.7) _afterWin();
-      } else if (state == PlayState.fail && stateT > 1.0) {
+      } else if (state == PlayState.fail && stateT > 1.2) {
         if (attemptsMax > 0 && attemptsLeft <= 0) {
           // 시도를 다 썼다: 판이 잠시 닫히고 회로로 돌아간다
           final cb = onStageLocked;
@@ -812,10 +1049,21 @@ class GameController extends ChangeNotifier implements WorldFx {
             cb();
             return;
           }
+          load(levelIdx);
+        } else {
+          _rearm();
         }
-        load(levelIdx);
       }
     }
     particles.update(dt);
   }
+}
+
+/// 선분 교차. 교차하면 첫 선분 위 매개변수 t(0~1), 아니면 null.
+double? segCross(double ax, double ay, double bx, double by, double cx, double cy, double dx, double dy) {
+  final d = (bx - ax) * (dy - cy) - (by - ay) * (dx - cx);
+  if (d.abs() < 1e-9) return null;
+  final t = ((cx - ax) * (dy - cy) - (cy - ay) * (dx - cx)) / d;
+  final u = ((cx - ax) * (by - ay) - (cy - ay) * (bx - ax)) / d;
+  return (t > 0 && t < 1 && u > 0 && u < 1) ? t : null;
 }
