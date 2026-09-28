@@ -48,3 +48,5 @@ app.*.map.json
 /tools/levelgen/out/*.png
 /tools/levelgen/metrics/out/
 __pycache__/
+# Widget Preview related
+.widget_preview/
