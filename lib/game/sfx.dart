@@ -40,6 +40,12 @@ enum SfxEvent {
   perfect,
   relicPiece,
   unlock,
+
+  /// 뒷면이 처음 열리는 연출: 유물마다 붉은 고리가 그려질 때 (소리 이벤트 표에 추가).
+  erodeRing,
+
+  /// 뒷면이 처음 열리는 연출: 유물이 뒤집힐 때 unlock 위에 겹치는 낮은 드론 (소리 이벤트 표에 추가).
+  erodeReveal,
   hint,
   ui,
 
@@ -71,6 +77,8 @@ const sfxHaptic = <SfxEvent, Haptic>{
   SfxEvent.perfect: Haptic.none,
   SfxEvent.relicPiece: Haptic.medium,
   SfxEvent.unlock: Haptic.medium,
+  SfxEvent.erodeRing: Haptic.light,
+  SfxEvent.erodeReveal: Haptic.none,
   SfxEvent.hint: Haptic.none,
   SfxEvent.ui: Haptic.selection,
   SfxEvent.denied: Haptic.selection,

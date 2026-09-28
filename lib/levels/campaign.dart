@@ -108,6 +108,12 @@ final List<StageRef> campaign = () {
   return (main, deep);
 }
 
+/// 뒷면(침식) 판이 있는 유물인가. 정화 룬을 가르치는 유물(VII)은 뒷면이 없다.
+bool hasErodeFace(int chapterId) {
+  final (a, b) = chapterRange(chapterId, Face.erode);
+  return b > a;
+}
+
 /// 다음 유물(과 이 유물의 뒷면)을 여는 데 필요한 앞면 클리어 수 (앞면 전체의 약 80%, 내림).
 int unlockNeed(int chapterId) {
   final (a, b) = chapterRange(chapterId);

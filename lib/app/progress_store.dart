@@ -165,20 +165,38 @@ class ProgressStore extends ChangeNotifier {
   }
 
   /// 유물 해금: 첫 유물은 항상, 그 뒤는 앞 유물을 약 80% 풀면 열린다 (본편이든 심화 해독이든 상관없다).
-  bool chapterUnlocked(int chapterId) {
-    if (devUnlockAll || chapterId <= chapters.first.id) return true;
-    return clearedIn(chapterId - 1) >= unlockNeed(chapterId - 1);
-  }
+  bool chapterUnlocked(int chapterId) => devUnlockAll || _chapterEarned(chapterId);
+
+  /// 개발자 옵션과 무관하게 진행으로 열렸는가.
+  bool _chapterEarned(int chapterId) => chapterId <= chapters.first.id || clearedIn(chapterId - 1) >= unlockNeed(chapterId - 1);
 
   /// 이 유물이 다음 유물을 열 만큼 풀렸는가.
   bool chapterOpened(int chapterId) => clearedIn(chapterId) >= unlockNeed(chapterId);
 
   /// 뒷면에 쓰이는 개념(정화 룬)을 가르치는 유물들을 해금 기준만큼 풀었는가.
-  bool get erodeConceptsOpened => erodePrereqChapters.every((id) => chapterUnlocked(id) && chapterOpened(id));
+  bool get erodeConceptsOpened => erodePrereqChapters.every((id) => _chapterEarned(id) && chapterOpened(id));
 
   /// 뒷면(침식) 해금: 그 유물의 앞면을 해금 기준만큼 풀었고, 개념 유물도 풀었을 때.
   bool faceUnlocked(int chapterId, Face face) =>
-      devUnlockAll || (face == Face.front ? chapterUnlocked(chapterId) : chapterOpened(chapterId) && erodeConceptsOpened);
+      devUnlockAll || (face == Face.front ? chapterUnlocked(chapterId) : _erodeEarned(chapterId));
+
+  bool _erodeEarned(int chapterId) => hasErodeFace(chapterId) && chapterOpened(chapterId) && erodeConceptsOpened;
+
+  // ── 뒷면(침식) 안내: 한 번씩만 보여 주고 seen에 기록한다 ──
+  /// 뒷면이 처음 열리는 순간의 연출 (유물 선택 화면).
+  static const seenErodeReveal = 'erode-reveal';
+
+  /// 회로 화면에서 뒷면 조각을 누르는 시연. 플레이어가 직접 눌러 면을 뒤집으면 기록한다.
+  static const seenErodeToken = 'erode-token';
+
+  /// 첫 뒷면 판에서 붉은 선·정화 룬 규칙 카드를 다시 보여 줌.
+  static const seenErodeFirst = 'erode-first';
+
+  /// 열린 순간을 아직 보여 주지 않은 뒷면들 (유물 순서). 개발자 옵션으로 연 것은 치지 않는다.
+  /// 뒷면은 정화 룬 유물(VII)을 80% 푸는 순간 I~VI가 함께 열리므로, 대개 여섯 개가 한꺼번에 들어 있다.
+  /// 판을 푼 순간이 아니라 상태로 판정해서, 이미 조건을 넘긴 기록으로 앱을 열어도 한 번 보여 준다.
+  List<int> get erodeRevealPending =>
+      hasSeen(seenErodeReveal) ? const [] : [for (final c in chapters) if (_erodeEarned(c.id)) c.id];
 
   /// 판 해금. 본편: 유물·면의 첫 판이거나 바로 앞 본편 판을 풀었을 때.
   /// 심화 해독: 갈라져 나오는 본편 판([deepAnchor])을 풀었을 때.
@@ -242,6 +260,11 @@ class ProgressStore extends ChangeNotifier {
   // ── 설명 카드 ──
   bool hasSeen(String id) => seenCards.contains(id);
 
+  void _unsee(Iterable<String> ids) {
+    seenCards.removeWhere(ids.contains);
+    _prefs?.setStringList('seen', seenCards);
+  }
+
   void markSeen(String id) {
     if (seenCards.contains(id)) return;
     seenCards.add(id);
@@ -286,8 +309,9 @@ class ProgressStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// 유물·면의 클리어·완벽 기록만 지운다.
+  /// 유물·면의 클리어·완벽 기록과, 뒷면 안내를 본 기록을 지운다 (뒷면 안내를 다시 확인할 수 있게).
   void devClearChapter(int chapterId, Face face) {
+    _unsee(const [seenErodeReveal, seenErodeToken, seenErodeFirst]);
     final (a, b) = chapterRange(chapterId, face);
     for (var i = a; i < b; i++) {
       final k = campaign[i].key;

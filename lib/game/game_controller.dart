@@ -53,6 +53,9 @@ class GameController extends ChangeNotifier implements WorldFx {
   /// 시도를 다 써서 판이 닫혔다 → 회로로 돌아가며 안내.
   VoidCallback? onStageLocked;
 
+  /// 뒷면(침식)이 처음 열렸다. 이어 가던 판을 끊고 유물 선택 화면에서 열리는 모습을 보여 준다.
+  VoidCallback? onErodeReveal;
+
   /// 이 판의 남은 시도 (무제한이면 -1)와 최대 시도.
   int attemptsLeft = -1, attemptsMax = 0;
 
@@ -234,6 +237,11 @@ class GameController extends ChangeNotifier implements WorldFx {
     levelFade = 1;
     particles.clear();
     final fresh = mechanicsOf(level).where((m) => !store.hasSeen(m)).toList();
+    // 첫 뒷면 판: VII에서 배운 붉은 선·정화 룬 규칙을 한 번 다시 보여 준다 (같은 문양에 이 규칙이 섞였다는 신호).
+    if (stage?.face == Face.erode && !store.hasSeen(ProgressStore.seenErodeFirst)) {
+      store.markSeen(ProgressStore.seenErodeFirst);
+      if (!fresh.contains('purify')) fresh.add('purify');
+    }
     if (fresh.isNotEmpty && !coldFirst) openCard(fresh, markSeen: true);
     notifyListeners();
   }
@@ -265,6 +273,14 @@ class GameController extends ChangeNotifier implements WorldFx {
       return;
     }
     store.markCleared(st, perfect: winPerfect);
+    if (store.erodeRevealPending.isNotEmpty) {
+      final cb = onErodeReveal;
+      if (cb != null) {
+        _exited = true;
+        cb();
+        return;
+      }
+    }
     final next = levelIdx + 1;
     if (coldOpen && next == coldOpenEnd) {
       coldOpen = false;

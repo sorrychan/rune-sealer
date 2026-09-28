@@ -92,6 +92,10 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
       if (!mounted) return;
       Navigator.of(context).maybePop('locked');
     };
+    g.onErodeReveal = () {
+      if (!mounted) return;
+      Navigator.of(context).maybePop(routeErodeReveal);
+    };
     g.start(widget.startIndex, coldOpen: widget.coldOpen);
     _ticker = createTicker(_tick)..start();
   }
@@ -108,6 +112,7 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
     g.onColdOpenEnd = null;
     g.onChapterEnd = null;
     g.onStageLocked = null;
+    g.onErodeReveal = null;
     g.cancelShellDrag();
     g.cancelOrbDrag();
     _hold?.cancel();

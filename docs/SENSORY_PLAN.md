@@ -37,6 +37,7 @@
 
 ### 5단계. 글 대신 시연
 - 규칙 설명 카드를 2~3초짜리 반복 시연으로 바꾼다(유령 손가락이 누르면 → 결과). 글은 한 줄 이하로 줄이거나 없앤다.
+  - 유령 손가락(`lib/app/ghost_finger.dart`의 `paintGhostFinger`/`GhostTap`)과 단어 띄우기(`lib/app/floating_word.dart`)는 뒷면 안내 작업에서 먼저 만들었다(HANDOFF 13절). 첫 뒷면 판의 `purify` 카드도 여기서 시연으로 바뀐다.
 - 규칙 다시 보기: HUD 길게 누르기는 그대로 두고, 힌트 전구 옆에 작은 시연 다시 보기 버튼을 둔다.
 - 유물 이름은 평소에 표시하지 않는다. 유물이 처음 열릴 때와 앞면을 다 풀었을 때만 2초 동안 떠올랐다 사라진다.
 
@@ -80,6 +81,8 @@
 | `perfect` 완벽 | clear 위에 종 한 겹 | bell shimmer, high chime | 0.5~1s | 없음 |
 | `relicPiece` 유물 조각 맞춤 | 돌이 제자리에 딸깍 | stone click, heavy latch | 200~400ms | medium |
 | `unlock` 판·유물 열림 | 무거운 돌이 밀림 | stone slide, door open ancient | 0.5~1.5s | medium |
+| `erodeRing` 뒷면이 열릴 때 유물마다 붉은 고리가 그려짐 | 낮게 스치며 번지는 소리 | dark swipe soft, low shimmer, ember whoosh | 300~600ms | light |
+| `erodeReveal` 뒷면이 열릴 때 유물이 뒤집힘 (unlock 위에 겹침) | 낮은 드론 | dark drone low, sub swell, tension pad hit | 1.5~2.5s | 없음 |
 | `hint` 힌트 | 은은한 반짝 | shimmer soft | 300~500ms | 없음 |
 | `ui` 버튼·넘김 | 작고 건조한 딸깍 | ui click soft, wood tap | 30~80ms | selection |
 | `denied` 할 수 없는 동작(횟수 소진·붉은 선·잠긴 판) | 작고 둔한 톡 | ui error soft, muted tick | 50~120ms | selection |

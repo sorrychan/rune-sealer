@@ -6,7 +6,7 @@ library;
 
 import 'package:flutter/material.dart';
 
-import '../game/game_painter.dart' show ink;
+import '../game/game_painter.dart' show ink, red;
 import '../game/sfx.dart';
 
 const bgTop = Color(0xFF231C35);
@@ -25,6 +25,9 @@ const relicAccent = <Color>[
 ];
 
 Color accentOf(int chapterId) => relicAccent[(chapterId - 1) % relicAccent.length];
+
+/// 뒷면(침식)의 유물 색: 유물 색에 붉은 기를 섞는다.
+Color erodeAccentOf(int chapterId) => Color.alphaBlend(red.withAlpha(110), accentOf(chapterId));
 
 const roman = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'];
 

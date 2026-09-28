@@ -24,6 +24,10 @@ class RelicPainter extends CustomPainter {
   /// 침식 면 진행 (0~1). 음수면 침식 고리 없음.
   final double erode;
 
+  /// 침식 고리가 그려진 정도 (0~1)와 밝게 번지는 정도 (0~1). 뒷면이 처음 열리는 연출에서
+  /// 고리가 위에서부터 한 바퀴 그려지며 밝게 번졌다가 가라앉는다. 평소에는 1과 0.
+  final double erodeDraw, erodeGlow;
+
   /// 전체 불투명도 배율 (회로 화면의 배경으로 쓸 때 낮춘다).
   final double dim;
   const RelicPainter({
@@ -34,6 +38,8 @@ class RelicPainter extends CustomPainter {
     required this.sides,
     this.mark = -1,
     this.erode = -1,
+    this.erodeDraw = 1,
+    this.erodeGlow = 0,
     this.dim = 1,
   });
 
@@ -96,11 +102,21 @@ class RelicPainter extends CustomPainter {
             ..color = (reached ? accent : ink).withAlpha(((reached ? 255 : 120) * dim).round()));
     }
     // 침식 고리: 바깥쪽 얇은 붉은 고리
-    if (open && erode >= 0) {
+    if (open && erode >= 0 && erodeDraw > 0) {
       final er = Rect.fromCircle(center: c, radius: rr + 9);
       final ecol = Color.alphaBlend(red.withAlpha(120), accent);
-      canvas.drawArc(er, 0, 2 * math.pi, false,
-          stroke..color = ecol.withAlpha((40 * dim).round())..strokeWidth = 1.2..strokeCap = StrokeCap.butt);
+      final draw = erodeDraw.clamp(0.0, 1.0).toDouble();
+      final glow = erodeGlow.clamp(0.0, 1.0).toDouble();
+      if (glow > 0) {
+        canvas.drawArc(er, -math.pi / 2, 2 * math.pi * draw, false,
+            Paint()
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 6
+              ..color = ecol.withAlpha((150 * glow * dim).round())
+              ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6));
+      }
+      canvas.drawArc(er, -math.pi / 2, 2 * math.pi * draw, false,
+          stroke..color = ecol.withAlpha(((40 + 190 * glow) * dim).round())..strokeWidth = 1.2 + 0.8 * glow..strokeCap = StrokeCap.butt);
       final ep = erode.clamp(0.0, 1.0).toDouble();
       if (ep > 0) {
         canvas.drawArc(er, -math.pi / 2, 2 * math.pi * ep, false,
@@ -118,5 +134,7 @@ class RelicPainter extends CustomPainter {
       old.sides != sides ||
       old.mark != mark ||
       old.erode != erode ||
+      old.erodeDraw != erodeDraw ||
+      old.erodeGlow != erodeGlow ||
       old.dim != dim;
 }

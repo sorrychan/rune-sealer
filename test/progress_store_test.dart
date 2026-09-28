@@ -81,4 +81,35 @@ void main() {
     expect(tapSlack(Phase.deep), 2);
     expect(tapSlack(null), 2);
   });
+
+  test('뒷면은 VII 앞면 80%를 채우는 순간 I~VI가 함께 열리고, 열린 순간 연출은 한 번만', () async {
+    final s = await open({});
+    final withErode = [for (final c in chapters) if (hasErodeFace(c.id)) c.id];
+    expect(withErode, [1, 2, 3, 4, 5, 6], reason: 'VII에는 뒷면이 없다');
+    for (final id in withErode) {
+      s.devMarkCleared(id, Face.front, unlockNeed(id));
+    }
+    s.devMarkCleared(7, Face.front, unlockNeed(7) - 1);
+    expect(s.erodeRevealPending, isEmpty, reason: 'VII 80% 전에는 어느 뒷면도 열리지 않는다');
+    expect(s.faceUnlocked(1, Face.erode), false);
+    s.devMarkCleared(7, Face.front, unlockNeed(7));
+    expect(s.erodeRevealPending, withErode);
+    expect([for (final id in withErode) s.faceUnlocked(id, Face.erode)], everyElement(true));
+    s.markSeen(ProgressStore.seenErodeReveal);
+    expect(s.erodeRevealPending, isEmpty);
+  });
+
+  test('개발자 "모든 판 열기"는 열린 순간 연출을 부르지 않는다', () async {
+    final s = await open({'devUnlockAll': true});
+    expect(s.faceUnlocked(1, Face.erode), true);
+    expect(s.erodeRevealPending, isEmpty);
+  });
+
+  test('개발자 지우기는 뒷면 안내 기록도 지운다', () async {
+    final s = await open({'seen': ['tap', ProgressStore.seenErodeReveal, ProgressStore.seenErodeToken, ProgressStore.seenErodeFirst]});
+    s.devClearChapter(3, Face.front);
+    expect(s.seenCards, ['tap']);
+    final p = await SharedPreferences.getInstance();
+    expect(p.getStringList('seen'), ['tap']);
+  });
 }
