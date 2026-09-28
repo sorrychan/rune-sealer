@@ -1,0 +1,123 @@
+// V2 구운 판 검증: 풀이 재생, Dart 솔버와의 일치, 난이도 곡선, 개념 순서.
+//   flutter test test/v2/campaign_test.dart
+import 'package:flutter_test/flutter_test.dart';
+import 'package:rune_seal/core/v2/level.dart';
+import 'package:rune_seal/core/v2/solver.dart';
+import 'package:rune_seal/core/v2/world.dart';
+import 'package:rune_seal/levels/v2/campaign_data.dart';
+
+/// 개념 → 처음 가르치는 유물 (docs/rune_seal-v2-plan.md 13-3 개정).
+Set<String> concepts(Level l) => {
+      for (final o in l.nodes) ...[
+        if (o.type == RuneType.curse) 'curse',
+        if (o.isSeal && o.hp > 1) 'ring',
+        if (o.isConduit) 'conduit',
+        if (o.type == RuneType.shield) 'shield',
+        if (o.type == RuneType.deflect) 'deflect',
+        if (o.isWarden) 'shell',
+        if (o.isPurifier) 'purify',
+      ],
+      if (l.slots.isNotEmpty) 'link',
+      if (l.edges.any((e) => e.directed)) 'dir',
+      if (l.edges.any((e) => e.cursed)) 'purify',
+    };
+
+const taught = {'curse': 1, 'ring': 1, 'link': 2, 'conduit': 2, 'dir': 3, 'shield': 4, 'deflect': 5, 'shell': 6, 'purify': 7};
+
+double avg(List<double> v) => v.reduce((a, b) => a + b) / v.length;
+
+String keyOf(BakedStage s) => 'c${s.chapterId}-${s.phase.name}-${s.index}';
+
+World play(Level l, Plan p) {
+  final w = World(l);
+  for (var j = 0; j < p.launches.length; j += 2) {
+    expect(w.setDrop(p.launches[j], p.launches[j + 1]), true);
+  }
+  for (final k in p.cuts) {
+    expect(w.cutEdge(k), true);
+  }
+  for (final j in p.links) {
+    expect(w.link(j), true);
+  }
+  for (final i in p.shells) {
+    expect(w.addShell(i), true);
+  }
+  w.release();
+  w.step(double.infinity);
+  return w;
+}
+
+void main() {
+  test('유물마다 익히기 8 · 섞기 12 · 심화 6', () {
+    for (var c = 1; c <= 7; c++) {
+      for (final (ph, n) in [(Phase.learn, 8), (Phase.mix, 12), (Phase.deep, 6)]) {
+        expect(bakedStages.where((s) => s.chapterId == c && s.phase == ph).length, n, reason: 'c$c ${ph.name}');
+      }
+    }
+  });
+
+  test('구운 풀이를 그대로 재생하면 풀리고, 예산은 풀이 크기와 같다', () {
+    for (final s in bakedStages) {
+      final l = s.level, p = l.plan!;
+      expect([p.cuts.length, p.links.length, p.shells.length], [l.cuts, l.links, l.shells], reason: keyOf(s));
+      final w = play(l, p);
+      expect(w.solved, true, reason: '${keyOf(s)} got=${w.got}/${l.need} failed=${w.failed}');
+    }
+  });
+
+  test('아무 준비 없이 해방하면 풀리지 않는다, need ≥ 2', () {
+    for (final s in bakedStages) {
+      final w = World(s.level)..release();
+      w.step(double.infinity);
+      expect(w.solved, false, reason: keyOf(s));
+      expect(s.level.need, greaterThanOrEqualTo(2), reason: keyOf(s));
+    }
+  });
+
+  test('작은 판은 Dart 솔버로도 같은 최소 해·밀도가 나온다', () {
+    var checked = 0;
+    for (final s in bakedStages.where((s) => s.level.nodes.length <= 9)) {
+      final l = s.level, p = l.plan!;
+      final r = solveLevel(l, maxCuts: l.cuts, maxLinks: l.links, maxShells: l.shells);
+      expect(r, isNotNull, reason: keyOf(s));
+      expect([r!.cuts, r.links, r.shells, r.launches], [p.cuts, p.links, p.shells, p.launches], reason: keyOf(s));
+      final d = density(l, l.cuts, l.links, l.shells);
+      expect(d.good / d.total, closeTo(s.density, 1e-4), reason: keyOf(s));
+      checked++;
+    }
+    expect(checked, greaterThan(20));
+  });
+
+  test('아직 배우지 않은 규칙은 나오지 않는다', () {
+    for (final s in bakedStages) {
+      for (final c in concepts(s.level)) {
+        expect(taught[c]! <= s.chapterId, true, reason: '${keyOf(s)} $c');
+      }
+    }
+  });
+
+  test('구간 안에서 점수 오름차순, 심화는 본편보다 어렵고, 새 유물 첫 판은 앞 유물 섞기 끝보다 쉽다', () {
+    double? prevMixEnd;
+    for (var c = 1; c <= 7; c++) {
+      final main = <double>[];
+      for (final ph in [Phase.learn, Phase.mix, Phase.deep]) {
+        final t = bakedStages.where((s) => s.chapterId == c && s.phase == ph).toList()..sort((a, b) => a.index.compareTo(b.index));
+        final sc = [for (final s in t) s.score];
+        for (var i = 1; i < sc.length; i++) {
+          expect(sc[i], greaterThanOrEqualTo(sc[i - 1]), reason: 'c$c ${ph.name} $i');
+        }
+        if (ph == Phase.learn && prevMixEnd != null) expect(sc.first, lessThan(prevMixEnd), reason: 'c$c 첫 판');
+        if (ph == Phase.mix) prevMixEnd = sc.last;
+        if (ph != Phase.deep) main.addAll(sc);
+        if (ph == Phase.deep) expect(avg(sc), greaterThan(avg(main)), reason: 'c$c 심화');
+      }
+    }
+  });
+
+  test('대칭 궤도 번호가 룬·선 수와 맞는다', () {
+    for (final s in bakedStages) {
+      expect(s.nodeOrbit.length, s.level.nodes.length, reason: keyOf(s));
+      expect(s.lineOrbit.length, s.level.lineCount, reason: keyOf(s));
+    }
+  });
+}

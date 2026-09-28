@@ -250,3 +250,15 @@ cd rune_seal && flutter pub get && flutter test
 - **개발자:** 유물별 "지우기"가 위 세 키도 지운다(전체 초기화는 원래 seen을 다 지운다). 연출 확인: 개발자 옵션에서 I~VII "앞면 80%" → 설정에서 돌아오면 연출.
 - **소리 이벤트 추가:** `erodeRing`(고리마다), `erodeReveal`(뒤집힐 때 unlock 위의 낮은 드론). 파일은 아직 없다.
 - **테스트:** `progress_store_test`(VII 80% 전후, 개발자 옵션, 지우기), `erode_reveal_test`(VII 80%를 채운 판을 풀면 끊고 나감, 이미 봤으면 이어 감).
+
+---
+
+## 14. 2026-09-28 V2 코어 1~4단계 (`docs/rune_seal-v2-plan.md`, analyze/test 통과, 화면 미연결)
+
+- **태그 `v1-core`** = V1 마지막(13절 포함). V1 코어는 `lib/core/v1/`, V1 코어 테스트는 `test/v1/`로 옮겼다(임포트만 변경). 앱은 아직 V1을 쓴다.
+- **도구 `tools/levelgen2/`** (README 참고): `rs2.py` 규칙·솔버, `solver2.c` C 포트(손 10 + 구운 182 + 무작위 판 대조 불일치 0), `bake2.py` 굽기, `curve2.py` 곡선 검사, `emit_dart2.py`.
+- **개념 순서 개정(v2-plan 13-3):** 저주가 없으면 끊기가 쓸모없어(무작위 3000판) 저주·끊기를 I로 당겼다. I 저주·끊기(+고리 관문) → II 잇기 → III 흐르는 선 → IV 방패 저주 → V 굴절 → VI 껍데기 → VII 정화. 통로는 II부터 모양으로만.
+- **굽기 조건:** 무준비·최단경로로 안 풀림, need ≥ 2, 밀도 상한, 개념 관련성(그 유물 개념을 무시한 변형과 결과가 달라야 함), 익히기 뒤 2판·섞기·심화는 예산 안 "저주에 닿는 선 전부 끊기"·"최단 경로 need개만 남기기"로 안 풀림. 예산을 무시한 단순 전략 지표는 V2에서 거의 항상 통해 의미가 없다.
+- **데이터:** `lib/levels/v2/campaign_data.dart`(GENERATED, 7유물 × 익히기 8·섞기 12·심화 6 = 182판), `lib/levels/v2/hand_levels.dart`(1단계 손 판 10, 6단계에서 도입 판으로 다시 씀).
+- **Dart V2 코어 `lib/core/v2/`:** `level.dart`(RuneType에 source·core·conduit, LinkSlot, Plan{cuts, links, shells, launches}), `world.dart`(준비 동작 되돌리기 가능, 정화는 해방 순간 폭발, 실패 자리 failNode/failLine), `solver.dart`(rs2와 같은 탐색 순서), `hint.dart`(끊기→잇기→껍데기→정화→해방). 테스트 `test/v2/`.
+- **남은 것:** VI는 껍데기 자리 조합이 많아 밀도가 낮게 나와 점수가 앞뒤 유물보다 높다(섞기 9.2~11.0). VI 굽기는 20분, VII는 36분. 다음은 5단계(화면·입력) — 실기기 확인이 관문.

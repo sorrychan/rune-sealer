@@ -47,6 +47,9 @@ app.*.map.json
 /tools/levelgen/solver
 /tools/levelgen/out/*.png
 /tools/levelgen/metrics/out/
+/tools/levelgen2/solver2
+/tools/levelgen2/out/*.png
+/tools/levelgen2/out/*.svg
 __pycache__/
 # Widget Preview related
 .widget_preview/

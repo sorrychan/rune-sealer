@@ -1,0 +1,417 @@
+"""V2 규칙 엔진·솔버 시제품 (v2-plan 13-2). "끌어서 준비하고, 길게 눌러 해방한다".
+
+V1(`tools/levelgen/rs.py`)과 다른 점:
+- 탭이 없다. 준비 동작(끊기·잇기·껍데기·정화 자리)을 모두 둔 뒤 기원 룬을 한 번 해방한다.
+- 승리 = 연쇄가 멎었을 때 핵이 need 이상 받았고 실패가 없음. 남은 봉인 룬은 무관.
+- 통로(conduit): 한 번의 연쇄에서 한 번만 전달하고 온 선으로는 되돌려 보내지 않는다. 소모되지 않는다(보이는 모양).
+- 잇기: 판의 점선 자리(slots) 중 골라 보통 선으로 만든다.
+그 밖의 규칙(고리·저주·흐르는 선·방패 저주·굴절·수호 룬 껍데기·붉은 선·정화 룬)은 V1과 같다.
+시간 모델도 V1과 같다: 힘은 선 길이만큼 걸려 도착하고, 동시 도착은 보낸 순서.
+"""
+import math
+from itertools import combinations, combinations_with_replacement, product
+
+SEAL, SOURCE, CORE, CONDUIT = 'seal', 'source', 'core', 'conduit'
+CURSE, SHIELD, DEFLECT, WARDEN, PURIFIER = 'curse', 'shield', 'deflect', 'warden', 'purifier'
+INERT = (WARDEN, PURIFIER)
+# 금색 힘을 내보내지 않는 룬 (이 룬에서 나가는 흐르는 선은 힘을 나를 수 없다)
+NON_EMIT = (CURSE, SHIELD, CORE, WARDEN, PURIFIER)
+
+
+class Node:
+    __slots__ = ('x', 'y', 'type', 'hp', 'shield', 'path')
+
+    def __init__(s, x, y, type=SEAL, hp=1, shield=1, path=()):
+        s.x, s.y, s.type, s.hp, s.shield, s.path = x, y, type, hp, shield, list(path)
+
+    @property
+    def is_inert(s): return s.type in INERT
+
+    @property
+    def is_seal(s): return s.type == SEAL
+
+    @property
+    def curse_like(s): return s.type in (CURSE, SHIELD)
+
+
+class Edge:
+    __slots__ = ('a', 'b', 'directed', 'cursed')
+
+    def __init__(s, a, b, directed=False, cursed=False): s.a, s.b, s.directed, s.cursed = a, b, directed, cursed
+
+    def touches(s, i): return s.a == i or s.b == i
+
+    def other(s, i): return s.b if s.a == i else s.a
+
+
+class Level:
+    """edges: 처음부터 있는 선. slots: 이을 수 있는 자리 (a, b) — 이으면 보통 선(방향 없음).
+    sources: 기원 룬 인덱스 목록(지금은 길이 1). core: 핵 인덱스, need: 필요한 힘.
+    cuts/links/shells: 예산 (= 최소 해)."""
+
+    def __init__(s, nodes, edges, slots=(), sources=(), core=-1, need=1, cuts=0, links=0, shells=0, name=''):
+        s.nodes, s.edges, s.slots = nodes, edges, [tuple(x) for x in slots]
+        s.sources, s.core, s.need = list(sources), core, need
+        s.cuts, s.links, s.shells, s.name = cuts, links, shells, name
+
+    @property
+    def all_edges(s):
+        """엔진이 쓰는 선 목록: 처음 선 뒤에 점선 자리를 이어 붙인다. 자리 j의 선 인덱스 = len(edges) + j."""
+        return s.edges + [Edge(a, b) for a, b in s.slots]
+
+
+class World:
+    def __init__(s, level):
+        n = level.nodes
+        s.level = level
+        s.E = level.all_edges
+        s.base_e = len(level.edges)
+        s.hp = [o.hp for o in n]
+        s.broken = [False] * len(n)
+        s.relayed = [False] * len(n)
+        s.sh = [o.shield if o.type == SHIELD else 1 if o.type == DEFLECT else 0 for o in n]
+        s.got = 0
+        s.cut = [False] * len(s.E)
+        s.off = [k >= s.base_e for k in range(len(s.E))]  # 아직 잇지 않은 점선 자리
+        # hypot 대신 sqrt(dx²+dy²): Dart·C와 마지막 비트까지 같아야 동시 도착 순서가 같다
+        s.len = [math.sqrt((n[e.a].x - n[e.b].x) * (n[e.a].x - n[e.b].x) + (n[e.a].y - n[e.b].y) * (n[e.a].y - n[e.b].y)) for e in s.E]
+        s.inc = [[] for _ in n]
+        for k, e in enumerate(s.E):
+            s.inc[e.a].append(k)
+            s.inc[e.b].append(k)
+        s.shell = [0] * len(n)
+        s.cursed = [e.cursed for e in s.E]
+        s.purified = [False] * len(n)
+        s.spent = [False] * len(n)
+        s.released = False
+        s.queue = []
+        s.seq = 0
+        s.now = 0.0
+        s.failed = False
+        s.fail_at = None  # (룬 또는 선, 인덱스): 실패 연출(되감기)용
+
+    # ── 상태 ──
+    def type_of(s, i): return SEAL if s.purified[i] else s.level.nodes[i].type
+
+    def is_seal_at(s, i): return s.type_of(i) == SEAL
+
+    def is_curse_like_at(s, i): return s.type_of(i) in (CURSE, SHIELD)
+
+    def real_edge_between(s, a, b):
+        for k in s.inc[a]:
+            if k < s.base_e and s.E[k].touches(b): return k
+        return -1
+
+    # ── 준비 동작 ──
+    def cut_edge(s, k):
+        """선을 끊는다. 붉은 선·잇지 않은 자리는 끊을 수 없다."""
+        if s.released or s.cursed[k] or s.off[k]: return False
+        s.cut[k] = True
+        return True
+
+    def link(s, j):
+        """점선 자리 j를 잇는다."""
+        k = s.base_e + j
+        if s.released or not s.off[k]: return False
+        s.off[k] = False
+        return True
+
+    def add_shell(s, i):
+        o = s.level.nodes[i]
+        if s.released or o.is_inert or o.type in (CORE, SOURCE) or (s.is_seal_at(i) and s.broken[i]) or s.shell[i] >= 3: return False
+        s.shell[i] += 1
+        return True
+
+    def purify_at(s, p, j):
+        """정화 룬 p의 구슬을 경로 j번째 룬에 놓아 터뜨린다 (V1에서 걸어가 j번째에서 터진 것과 같은 결과).
+        경로에 선이 없는 칸을 만나면 그 앞 룬에서 터진다(V1 walk_step과 같음)."""
+        o = s.level.nodes[p]
+        if s.released or o.type != PURIFIER or s.spent[p] or not o.path: return False
+        j = min(max(0, j), len(o.path) - 1)
+        frm = p
+        for idx in range(j + 1):
+            to = o.path[idx]
+            if s.real_edge_between(frm, to) < 0: break
+            frm = to
+        s._explode(p, frm)
+        return True
+
+    def _explode(s, p, at):
+        s.spent[p] = True
+        for k in s.inc[at]:
+            if k >= s.base_e: continue
+            if s.cursed[k]: s.cursed[k] = False
+            o = s.E[k].other(at)
+            if s.is_curse_like_at(o): s.purified[o] = True; s.hp[o] = 1; s.sh[o] = 0
+        if s.is_curse_like_at(at): s.purified[at] = True; s.hp[at] = 1; s.sh[at] = 0
+
+    # ── 해방과 연쇄 ──
+    def release(s):
+        if s.released: return False
+        s.released = True
+        s.now = 0.0
+        for i in s.level.sources:
+            s.broken[i] = True
+            s._emit(i, False, -1)
+        return True
+
+    def _emit(s, i, violet, except_edge):
+        nodes = s.level.nodes
+        for k in s.inc[i]:
+            if s.cut[k] or s.off[k] or k == except_edge: continue
+            e = s.E[k]
+            if e.directed and e.a != i: continue
+            to = e.other(i)
+            tt = s.type_of(to)
+            if tt == SOURCE or nodes[to].is_inert: continue
+            if violet and tt != SEAL: continue  # 굴절(보라) 힘은 봉인 룬에만 작용
+            if not violet and tt == SEAL and s.broken[to]: continue
+            if not violet and tt == CONDUIT and s.relayed[to]: continue
+            s.queue.append((s.now + s.len[k], s.seq, to, k, violet))
+            s.seq += 1
+
+    def _hit(s, i, violet, via):
+        t = s.type_of(i)
+        if not violet and s.shell[i] > 0:
+            s.shell[i] -= 1
+            return
+        if t == SEAL:
+            if violet:
+                if s.broken[i]: s.broken[i] = False; s.hp[i] = 1
+                else: s.hp[i] = min(4, s.hp[i] + 1)
+                return
+            if s.broken[i]: return
+            s.hp[i] -= 1
+            if s.hp[i] <= 0:
+                s.broken[i] = True
+                s._emit(i, False, -1)
+        elif t == CONDUIT:
+            if violet or s.relayed[i]: return
+            s.relayed[i] = True
+            s._emit(i, False, via)
+        elif t == CURSE:
+            if not violet: s._fail(('node', i))
+        elif t == SHIELD:
+            if violet: return
+            if s.sh[i] > 0: s.sh[i] -= 1
+            else: s._fail(('node', i))
+        elif t == DEFLECT:
+            if violet or s.sh[i] <= 0: return
+            s.sh[i] -= 1
+            s._emit(i, True, via)
+        elif t == CORE:
+            if not violet: s.got += 1
+
+    def _fail(s, where):
+        s.failed = True
+        s.fail_at = where
+        s.queue.clear()
+
+    def run(s):
+        guard = 0
+        while not s.failed and s.queue:
+            guard += 1
+            if guard > 5000: s._fail(('guard', -1)); break
+            m = min(range(len(s.queue)), key=lambda j: (s.queue[j][0], s.queue[j][1]))
+            t, _, to, k, violet = s.queue.pop(m)
+            s.now = t
+            if s.cursed[k]: s._fail(('edge', k))
+            else: s._hit(to, violet, k)
+
+    @property
+    def solved(s):
+        return s.released and not s.failed and not s.queue and s.got >= s.level.need
+
+
+# ── 준비 동작 후보 ──
+def cut_candidates(level):
+    """끊어 볼 선: 붉은 선이 아니고, 힘을 나를 수 있는 선 전부 (V1과 달리 특수 룬 인접만이 아님)."""
+    n = level.nodes
+    out = []
+    for k, e in enumerate(level.edges):
+        if e.cursed: continue
+        if n[e.a].is_inert or n[e.b].is_inert: continue
+        if e.directed and n[e.a].type in NON_EMIT: continue
+        if not e.directed and n[e.a].type in NON_EMIT and n[e.b].type in NON_EMIT: continue
+        out.append(k)
+    return out
+
+
+def shell_targets(level):
+    return [i for i, o in enumerate(level.nodes) if not o.is_inert and o.type not in (CORE, SOURCE)]
+
+
+def launch_options(level):
+    """정화 룬마다 (안 보냄 | 경로 j번째에서 터짐). 각 원소는 [(p, j), …]."""
+    pur = [i for i, o in enumerate(level.nodes) if o.type == PURIFIER and o.path]
+    choices = [[None] + [(p, j) for j in range(len(level.nodes[p].path))] for p in pur]
+    return [[c for c in combo if c is not None] for combo in product(*choices)]
+
+
+def play(level, cuts=(), links=(), shells=(), launches=()):
+    """준비 동작을 두고 해방해 끝까지 재생한 World. 둘 수 없는 동작이 있으면 None."""
+    w = World(level)
+    for p, j in launches:
+        if not w.purify_at(p, j): return None
+    for k in cuts:
+        if not w.cut_edge(k): return None
+    for j in links:
+        if not w.link(j): return None
+    for i in shells:
+        if not w.add_shell(i): return None
+    w.release()
+    w.run()
+    return w
+
+
+def ok(level, cuts=(), links=(), shells=(), launches=()):
+    w = play(level, cuts, links, shells, launches)
+    return w is not None and w.solved
+
+
+def _preps(level, c, l, s):
+    cc = cut_candidates(level)
+    for cs in combinations(cc, c):
+        for ls in combinations(range(len(level.slots)), l):
+            for ss in combinations_with_replacement(shell_targets(level), s):
+                yield cs, ls, ss
+
+
+def solve(level, max_cuts=4, max_links=2, max_shells=0, budget=2_000_000):
+    """최소 해: (끊기+잇기+껍데기) 총합 최소 → 껍데기 적은 쪽 → 잇기 적은 쪽 → 정화 적은 쪽 → 사전순.
+    반환 dict(cuts, links, shells, launches, total, used) 또는 None."""
+    lopts = sorted(launch_options(level), key=lambda x: (len(x), x))
+    used = 0
+    max_links = min(max_links, len(level.slots))
+    for tot in range(0, max_cuts + max_links + max_shells + 1):
+        for s in range(0, min(tot, max_shells) + 1):
+            for l in range(0, min(tot - s, max_links) + 1):
+                c = tot - s - l
+                if c > max_cuts: continue
+                for lo in lopts:
+                    for cs, ls, ss in _preps(level, c, l, s):
+                        used += 1
+                        if used > budget: return None
+                        if ok(level, cs, ls, ss, lo):
+                            return dict(cuts=list(cs), links=list(ls), shells=list(ss), launches=[list(x) for x in lo], total=tot, used=used)
+    return None
+
+
+def density(level, c, l, s):
+    """풀이 밀도 v2: 예산 크기(끊기 c, 잇기 l, 껍데기 s — 최소 해의 크기) 준비 조합 × 정화 선택 중 풀리는 비율.
+    최소 해보다 작은 조합은 모두 실패이므로 '예산 안의 모든 조합' 대신 정확히 이 크기만 센다."""
+    good = tot = 0
+    for lo in launch_options(level):
+        for cs, ls, ss in _preps(level, c, l, s):
+            tot += 1
+            good += ok(level, cs, ls, ss, lo)
+    return good, tot
+
+
+# ── 단순 전략 (관문 지표) ──
+def noprep_ok(level):
+    """아무 준비 없이 해방해서 풀리는가."""
+    return ok(level)
+
+
+def _bfs_path(level):
+    """기원 → 핵 최단 경로(선 수 기준). 처음 선과 점선 자리를 모두 쓸 수 있고, 저주·방패 저주·붉은 선·비활성 룬은 지나지 않는다.
+    반환: 경로 위 (선 인덱스 목록) 또는 None."""
+    n = level.nodes
+    E = level.all_edges
+    base = len(level.edges)
+    src = level.sources[0]
+    prev = {src: None}
+    q = [src]
+    while q:
+        nq = []
+        for i in q:
+            if i != src and n[i].type != SEAL and n[i].type != CONDUIT: continue
+            for k, e in enumerate(E):
+                if not e.touches(i) or e.cursed: continue
+                if e.directed and e.a != i: continue
+                to = e.other(i)
+                if to in prev or n[to].is_inert or n[to].type in (CURSE, SHIELD, DEFLECT, SOURCE): continue
+                prev[to] = (i, k)
+                if to == level.core:
+                    path = []
+                    cur = to
+                    while prev[cur] is not None:
+                        a, kk = prev[cur]
+                        path.append(kk)
+                        cur = a
+                    return path
+                nq.append(to)
+        q = nq
+    return None
+
+
+def shortest_ok(level):
+    """최단경로 해법: 기원~핵 최단 경로만 남기고(경로 위 점선은 잇고) 나머지 선은 전부 끊는다 (예산 무시)."""
+    path = _bfs_path(level)
+    if path is None: return False
+    base = len(level.edges)
+    keep = set(path)
+    cuts = [k for k in cut_candidates(level) if k not in keep]
+    links = [k - base for k in path if k >= base]
+    return ok(level, cuts, links)
+
+
+def isolate_ok(level):
+    """저주 격리 해법: 저주·방패 저주에 닿는 선을 전부 끊는다 (예산 무시, 잇기 없음). V1 II의 '정답 = 저주에 닿는 선 전부' 검사."""
+    n = level.nodes
+    cuts = [k for k in cut_candidates(level) if n[level.edges[k].a].curse_like or n[level.edges[k].b].curse_like]
+    return ok(level, cuts)
+
+
+def isolate_budget_ok(level):
+    """저주 격리를 예산 안에서 할 수 있고 그것으로 풀리는가 (링크 없이)."""
+    n = level.nodes
+    cuts = [k for k in cut_candidates(level) if n[level.edges[k].a].curse_like or n[level.edges[k].b].curse_like]
+    return len(cuts) <= level.cuts and ok(level, cuts)
+
+
+def _bfs_to_core(level, banned_last):
+    """기원 → 핵 최단 경로(선 인덱스 목록, all_edges 기준). 핵에 들어가는 마지막 룬이 banned_last 에 있으면 쓰지 않는다."""
+    n = level.nodes
+    E = level.all_edges
+    src = level.sources[0]
+    prev = {src: None}
+    q = [src]
+    while q:
+        nq = []
+        for i in q:
+            if i != src and n[i].type not in (SEAL, CONDUIT): continue
+            for k, e in enumerate(E):
+                if not e.touches(i) or e.cursed: continue
+                if e.directed and e.a != i: continue
+                to = e.other(i)
+                if to == level.core and i in banned_last: continue
+                if to in prev or n[to].is_inert or n[to].type in (CURSE, SHIELD, DEFLECT, SOURCE): continue
+                prev[to] = (i, k)
+                if to == level.core:
+                    path, cur = [], to
+                    while prev[cur] is not None:
+                        a, kk = prev[cur]
+                        path.append(kk)
+                        cur = a
+                    return path, i
+                nq.append(to)
+        q = nq
+    return None, -1
+
+
+def paths_ok(level, within_budget=False):
+    """여러 경로 해법: 핵의 서로 다른 이웃으로 들어가는 최단 경로를 need개 골라 그 선들만 남기고(경로 위 점선은 잇고)
+    나머지는 전부 끊는다 (예산 무시). 최단경로 해법을 need ≥ 2 에 맞게 늘린 것."""
+    keep, banned = set(), set()
+    for _ in range(level.need):
+        path, last = _bfs_to_core(level, banned)
+        if path is None: return False
+        keep |= set(path)
+        banned.add(last)
+    base = len(level.edges)
+    cuts = [k for k in cut_candidates(level) if k not in keep]
+    links = sorted(k - base for k in keep if k >= base)
+    if within_budget and (len(cuts) > level.cuts or len(links) > level.links): return False
+    return ok(level, cuts, links)

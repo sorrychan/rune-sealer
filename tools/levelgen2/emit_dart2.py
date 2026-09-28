@@ -1,0 +1,133 @@
+"""out/v2relic*.json + hand2.py → Dart 데이터.
+   python3 emit_dart2.py ../../lib/levels/v2
+   → campaign_data.dart (구운 앞면), hand_levels.dart (1단계 손 판, 6단계에서 도입 판으로 다시 쓴다)"""
+import glob, json, os, sys
+from rs2 import solve
+from hand2 import HAND
+
+PHASE = {'learn': 'Phase.learn', 'mix': 'Phase.mix', 'deep': 'Phase.deep'}
+HEADER = """// GENERATED: tools/levelgen2/emit_dart2.py 가 만든 파일. 손으로 고치지 말 것.
+// ignore_for_file: lines_longer_than_80_chars
+"""
+
+
+def node(n):
+    x, y, t, hp = n[:4]
+    path = n[4] if len(n) > 4 else []
+    extra = ''
+    if t != 'seal': extra += f', type: RuneType.{t}'
+    if hp != 1 and t == 'seal': extra += f', hp: {hp}'
+    if path: extra += f', path: {list(path)}'
+    return f'RuneNode({x!r}, {y!r}{extra})'
+
+
+def edge(e):
+    extra = ''
+    if e[2]: extra += ', directed: true'
+    if len(e) > 3 and e[3]: extra += ', cursed: true'
+    return f'Edge({e[0]}, {e[1]}{extra})'
+
+
+def level(nodes, edges, slots, sources, core, need, cuts, links, shells, plan=None, lesson=None, indent='      '):
+    out = [f'{indent}nodes: [{", ".join(node(n) for n in nodes)}],',
+           f'{indent}edges: [{", ".join(edge(e) for e in edges)}],']
+    if slots: out.append(f'{indent}slots: [{", ".join(f"LinkSlot({a}, {b})" for a, b in slots)}],')
+    out.append(f'{indent}sources: {list(sources)}, core: {core}, need: {need}, cuts: {cuts}, links: {links}, shells: {shells},')
+    if plan:
+        cs, ls, ss, lo = plan
+        parts = [f'{k}: {v}' for k, v in (('cuts', cs), ('links', ls), ('shells', ss), ('launches', lo)) if v]
+        out.append(f'{indent}plan: Plan({", ".join(parts)}),')
+    if lesson: out.append(f"{indent}lesson: '{lesson}',")
+    return '\n'.join(out)
+
+
+def campaign(path):
+    out = [HEADER + """import '../../core/v2/level.dart';
+
+/// 미리 구운 V2 캠페인 판 하나 (앞면).
+class BakedStage {
+  final int chapterId;
+  final Phase phase;
+
+  /// 구간 안 순서 (점수 오름차순).
+  final int index;
+  final Level level;
+
+  /// 난이도 점수와 풀이 밀도 (예산 크기의 준비 조합 중 풀리는 비율. 낮을수록 생각이 필요).
+  final double score, density;
+
+  /// 문양의 대칭군 (예: dihedral5 = 5각 거울 대칭, cyclic4 = 4회전).
+  final String pattern;
+
+  /// 대칭 궤도 번호. 룬별, 선별(처음 선 뒤에 점선 자리). 같은 번호끼리는 대칭으로 서로 겹치는 자리 (힌트 2단계).
+  final List<int> nodeOrbit, lineOrbit;
+
+  const BakedStage({
+    required this.chapterId,
+    required this.phase,
+    required this.index,
+    required this.level,
+    required this.score,
+    required this.density,
+    required this.pattern,
+    required this.nodeOrbit,
+    required this.lineOrbit,
+  });
+}
+
+const bakedStages = <BakedStage>["""]
+    files = sorted(glob.glob('out/v2relic*.json'), key=lambda f: int(f.split('relic')[1].split('.')[0]))
+    count = 0
+    for f in files:
+        idx = {}
+        for r in json.load(open(f)):
+            i = idx[r['tier']] = idx.get(r['tier'], -1) + 1
+            lv = level(r['nodes'], r['edges'], r['slots'], r['sources'], r['core'], r['need'], r['cuts'], r['links'], r['shells'],
+                       (r['cutSet'], r['linkSet'], r['shellSet'], [v for p in r['launches'] for v in p]), indent='      ')
+            out.append(f"""  BakedStage(
+    chapterId: {r['relic']},
+    phase: {PHASE[r['tier']]},
+    index: {i},
+    score: {r['score']:.3f},
+    density: {r['dens']:.4f},
+    pattern: '{r['group']}',
+    nodeOrbit: {r['norb']},
+    lineOrbit: {r['eorb'] + r['sorb']},
+    level: Level(
+{lv}
+    ),
+  ),""")
+            count += 1
+    out.append('];\n')
+    open(os.path.join(path, 'campaign_data.dart'), 'w').write('\n'.join(out))
+    return count
+
+
+# 1단계 손 판 → 도입 개념 id (6단계에서 다시 정한다)
+LESSON = {'해방': 'release', '두 갈래': 'release', '샘 막기': 'cut', '병목': 'cut', '통로': 'conduit', '잇기': 'link',
+          '고리 관문': 'ring', '흐르는 선': 'dir', '우회로': 'link', '두 저주': 'link'}
+
+
+def hand(path):
+    out = [HEADER + """import '../../core/v2/level.dart';
+
+/// 1단계 손 판 (tools/levelgen2/hand2.py). 규칙 확인·테스트용이고, 6단계에서 유물별 도입 판으로 다시 쓴다.
+/// 예산(끊기·잇기)은 Python 솔버의 최소 해.
+const handLevelsV2 = <Level>["""]
+    for lv in HAND:
+        r = solve(lv)
+        nodes = [[o.x, o.y, o.type, o.hp, o.path] for o in lv.nodes]
+        edges = [[e.a, e.b, int(e.directed), int(e.cursed)] for e in lv.edges]
+        out.append(f"""  // {lv.name}: {lv.note}
+  Level(
+{level(nodes, edges, lv.slots, lv.sources, lv.core, lv.need, len(r['cuts']), len(r['links']), len(r['shells']), lesson=LESSON[lv.name], indent='    ')}
+  ),""")
+    out.append('];\n')
+    open(os.path.join(path, 'hand_levels.dart'), 'w').write('\n'.join(out))
+    return len(HAND)
+
+
+if __name__ == '__main__':
+    dst = sys.argv[1]
+    os.makedirs(dst, exist_ok=True)
+    print(f'campaign_data.dart: {campaign(dst)}판, hand_levels.dart: {hand(dst)}판')
