@@ -96,15 +96,17 @@ void main() {
     }
   });
 
-  test('구간 안에서 점수 오름차순, 심화는 본편보다 어렵고, 새 유물 첫 판은 앞 유물 섞기 끝보다 쉽다', () {
+  test('본편은 한 줄로 점수가 크게 떨어지거나(0.6) 한 판에 크게 오르지(2.0) 않고, 심화는 본편보다 어렵고, 새 유물 첫 판은 앞 유물 섞기 끝보다 쉽다', () {
     double? prevMixEnd;
     for (var c = 1; c <= 7; c++) {
       final main = <double>[];
       for (final ph in [Phase.learn, Phase.mix, Phase.deep]) {
         final t = bakedStages.where((s) => s.chapterId == c && s.phase == ph).toList()..sort((a, b) => a.index.compareTo(b.index));
         final sc = [for (final s in t) s.score];
-        for (var i = 1; i < sc.length; i++) {
-          expect(sc[i], greaterThanOrEqualTo(sc[i - 1]), reason: 'c$c ${ph.name} $i');
+        final line = [if (ph == Phase.mix) main.last, ...sc]; // 섞기 첫 판은 익히기 끝과 잇는다
+        for (var i = 1; i < line.length; i++) {
+          expect(line[i], greaterThanOrEqualTo(line[i - 1] - 0.6), reason: 'c$c ${ph.name} $i 점수 하락');
+          expect(line[i], lessThanOrEqualTo(line[i - 1] + 2.0), reason: 'c$c ${ph.name} $i 점수 급등');
         }
         if (ph == Phase.learn && prevMixEnd != null) expect(sc.first, lessThan(prevMixEnd), reason: 'c$c 첫 판');
         if (ph == Phase.mix) prevMixEnd = sc.last;

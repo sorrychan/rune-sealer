@@ -1,6 +1,6 @@
 """구운 앞면의 난이도 곡선·개념 순서 검사: python3 curve2.py [유물번호...]
 
-- 구간(익히기·섞기·심화) 안에서 점수 오름차순, 구간 안 최대 상승폭
+- 본편(익히기+섞기)을 한 줄로 보고: 점수가 0.6 넘게 떨어지지 않고, 한 판 상승폭이 2.0을 넘지 않는가(동작 수가 한 단계 오르는 자리가 그 정도). 룬·선·고리 수가 줄지 않는가(2 넘게)
 - 새 유물의 익히기 첫 판이 앞 유물의 섞기 끝보다 쉬운가, 심화가 본편보다 어려운가
 - 아직 배우지 않은 규칙이 나오지 않는가 (개념 → 처음 가르치는 유물)
 - 구간별 need·준비 동작·밀도 분포, 예산 안 단순 전략(저주 격리·여러 경로)으로 풀리는 판 수
@@ -40,7 +40,12 @@ def main(relics):
             if not t: continue
             sc = [r['score'] for r in t]
             rise = max([b - a for a, b in zip(sc, sc[1:])] or [0])
-            if sc != sorted(sc): problems.append(f'{NAME[n]} {tier}: 점수가 오름차순이 아님')
+            chain = ([r for r in rs if r['tier'] == 'learn'][-1:] if tier == 'mix' else []) + t  # 섞기 첫 판은 익히기 끝과 잇는다
+            for a, b in zip(chain, chain[1:]):
+                if b['score'] < a['score'] - 0.6: problems.append(f"{b['key']}: 점수가 앞 판보다 {a['score'] - b['score']:.2f} 낮음")
+                if b['score'] > a['score'] + 2.0: problems.append(f"{b['key']}: 점수가 한 판에 {b['score'] - a['score']:.2f} 오름")
+                la, lb = len(a['edges']) + len(a['slots']), len(b['edges']) + len(b['slots'])
+                if lb < la - 3: problems.append(f"{b['key']}: 선 수(점선 포함)가 앞 판보다 {la - lb} 적음")
             if tier != 'deep': main_scores += sc
             needs = sorted(r['need'] for r in t)
             moves = [f"{r['cuts']}{r['links']}{r['shells']}{len(r['launches'])}" for r in t]
@@ -48,6 +53,7 @@ def main(relics):
             pth = sum(r['metrics']['pathsBudget'] for r in t)
             print(f"{NAME[n]:4} {tier:5} {len(t):2}  {sc[0]:4.1f}~{sc[-1]:4.1f}  {rise:6.2f}  {st.median(r['dens'] for r in t):8.3f}  "
                   f"{','.join(map(str, needs)):9} {' '.join(moves)}  {iso:2} {pth:2}")
+            print(f"{'':16}룬 {' '.join(f'{len(r['nodes']):2}' for r in t)}\n{'':16}선 {' '.join(f'{len(r['edges']) + len(r['slots']):2}' for r in t)}")
             for r in t:
                 bad = [c for c in concepts(r) if TAUGHT[c] > n]
                 if bad: problems.append(f"{r['key']}: 아직 배우지 않은 규칙 {bad}")
