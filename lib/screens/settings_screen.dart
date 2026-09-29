@@ -62,6 +62,36 @@ class SettingsScreen extends StatelessWidget {
                 ),
               ],
             ),
+            // 소리 크기: 소리가 켜져 있을 때만. 손을 떼면 그 크기로 딸깍 한 번.
+            if (store.soundOn)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(40, 14, 40, 0),
+                child: Row(
+                  children: [
+                    Icon(Icons.volume_down_rounded, size: 18, color: ink.withAlpha(120)),
+                    Expanded(
+                      child: SliderTheme(
+                        data: SliderTheme.of(context).copyWith(
+                          activeTrackColor: gold,
+                          inactiveTrackColor: ink.withAlpha(40),
+                          thumbColor: gold,
+                          overlayColor: gold.withAlpha(30),
+                          trackHeight: 2,
+                        ),
+                        child: Semantics(
+                          label: '소리 크기',
+                          child: Slider(
+                            value: store.volume,
+                            onChanged: store.setVolume,
+                            onChangeEnd: (_) => Sfx.play(SfxEvent.ui, haptic: false),
+                          ),
+                        ),
+                      ),
+                    ),
+                    Icon(Icons.volume_up_rounded, size: 18, color: ink.withAlpha(120)),
+                  ],
+                ),
+              ),
             const SizedBox(height: 28),
             _Row(
               label: '진행 기록 지우기',

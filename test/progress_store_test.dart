@@ -33,6 +33,19 @@ void main() {
     expect(s.soundOn, false, reason: '소리 설정은 V1과 같은 키');
   });
 
+  test('소리 크기는 0~1로 저장되고 다시 열어도 남는다', () async {
+    final s = await open({});
+    expect(s.volume, 1.0);
+    s.setVolume(0.35);
+    s.setVolume(1.7);
+    expect(s.volume, 1.0, reason: '범위 밖은 잘라낸다');
+    s.setVolume(0.35);
+    final p = await SharedPreferences.getInstance();
+    expect(p.getDouble('volume'), 0.35);
+    final again = await open({'volume': 0.35});
+    expect(again.volume, 0.35);
+  });
+
   test('클리어·완벽은 v2 키에 저장되고, 완벽은 한 번 얻으면 지워지지 않는다', () async {
     final s = await open({});
     s.markCleared(a, perfect: false);

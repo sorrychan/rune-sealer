@@ -34,6 +34,9 @@ class ProgressStore extends ChangeNotifier {
   bool soundOn = true;
   bool hapticsOn = true;
 
+  /// 소리 크기 0~1 (소리 켬/끔과 별개).
+  double volume = 1.0;
+
   /// 개발자 옵션: 해금 조건을 무시하고 모든 유물·면·판을 연다 (클리어로 기록하지는 않는다).
   bool devUnlockAll = false;
 
@@ -55,6 +58,7 @@ class ProgressStore extends ChangeNotifier {
     titleSeen = p.getBool('v2.titleSeen') ?? false;
     soundOn = p.getBool('soundOn') ?? true;
     hapticsOn = p.getBool('hapticsOn') ?? true;
+    volume = (p.getDouble('volume') ?? 1.0).clamp(0.0, 1.0);
     devUnlockAll = p.getBool('devUnlockAll') ?? false;
     lastStage = (p.getInt('v2.lastStage') ?? 0).clamp(0, campaign.length - 1).toInt();
 
@@ -64,6 +68,7 @@ class ProgressStore extends ChangeNotifier {
   void _applySettings() {
     Sfx.soundOn = soundOn;
     Sfx.hapticsOn = hapticsOn;
+    Sfx.volume = volume;
   }
 
   static Map<String, int> _readMap(List<String>? list) {
@@ -270,6 +275,13 @@ class ProgressStore extends ChangeNotifier {
   void setSound(bool v) {
     soundOn = v;
     _prefs?.setBool('soundOn', v);
+    _applySettings();
+    notifyListeners();
+  }
+
+  void setVolume(double v) {
+    volume = v.clamp(0.0, 1.0);
+    _prefs?.setDouble('volume', volume);
     _applySettings();
     notifyListeners();
   }

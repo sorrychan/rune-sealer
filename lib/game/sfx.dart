@@ -232,6 +232,9 @@ class Sfx {
   static bool soundOn = true;
   static bool hapticsOn = true;
 
+  /// 소리 크기 0~1. 모든 소리의 이득에 곱한다.
+  static double volume = 1.0;
+
   /// 지금 판의 유물(0 = 데일리처럼 유물이 없는 판)과 면. 게임이 판을 불러올 때 정한다.
   static int relic = 0;
   static bool erode = false;
@@ -309,7 +312,7 @@ class Sfx {
     _last[e] = pick.path;
     try {
       final so = SoLoud.instance;
-      final h = so.play(src, volume: sfxGain[e] ?? 1);
+      final h = so.play(src, volume: (sfxGain[e] ?? 1) * volume);
       if (pick.speed != 1) so.setRelativePlaySpeed(h, pick.speed);
     } catch (err) {
       debugPrint('Sfx: $e 재생 실패: $err');
