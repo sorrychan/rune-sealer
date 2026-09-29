@@ -6,6 +6,8 @@
 /// 개념 순서는 docs/rune_seal-v2-plan.md 13-3 개정판.
 library;
 
+import 'dart:math' as math;
+
 import '../core/v2/level.dart';
 import 'v2/campaign_data.dart';
 import 'v2/hand_levels.dart';
@@ -111,7 +113,8 @@ bool hasErodeFace(int chapterId) {
 /// 다음 유물을 여는 데 필요한 앞면 클리어 수 (앞면 전체의 약 80%, 내림).
 int unlockNeed(int chapterId) {
   final (a, b) = chapterRange(chapterId);
-  return ((b - a) * unlockRatio).floor();
+  // 본편(도입·익히기·섞기)만으로 열 수 있어야 한다. 굽기에서 익히기 자리가 덜 찬 유물은 전체의 80%가 본편보다 클 수 있다.
+  return math.min(((b - a) * unlockRatio).floor(), chapterTracks(chapterId).$1.length);
 }
 
 /// 심화 해독 j번째가 갈라져 나오는 본편 판 위치. 그 판을 풀면 곁가지가 열린다.

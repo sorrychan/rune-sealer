@@ -171,6 +171,13 @@ class World {
     return true;
   }
 
+  /// 끊은 선 [k]를 되돌린다 (해방 전에만).
+  bool restoreEdge(int k) {
+    if (released || k >= baseLines || !cut[k]) return false;
+    cut[k] = false;
+    return true;
+  }
+
   /// 점선 자리 [j]를 잇는다.
   bool link(int j) {
     final k = baseLines + j;

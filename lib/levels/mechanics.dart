@@ -12,7 +12,7 @@ class MechanicInfo {
 const mechanicInfo = <String, MechanicInfo>{
   'release': MechanicInfo('룬 해방', '기원 룬을 길게 누르면 힘이 퍼져 핵을 채웁니다.'),
   'curse': MechanicInfo('저주 룬', '붉은 룬에 힘이 닿으면 실패합니다.'),
-  'cut': MechanicInfo('선 끊기', '해방 전에 선을 그어 끊습니다.'),
+  'cut': MechanicInfo('선 끊기', '선을 그어 끊습니다. 끊긴 자리를 다시 그으면 이어집니다.'),
   'ring': MechanicInfo('고리 관문', '고리 수만큼 힘을 받아야 깨집니다.'),
   'link': MechanicInfo('점선 잇기', '점선을 따라 룬에서 룬으로 끌면 선이 됩니다.'),
   'conduit': MechanicInfo('통로', '힘을 한 번 그대로 전달하고 깨지지 않습니다.'),

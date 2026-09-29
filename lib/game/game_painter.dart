@@ -199,6 +199,13 @@ class GamePainter extends CustomPainter {
         for (final m in [a + u * (R * 1.05), b - u * (R * 1.05)]) {
           c.drawLine(m - n, m + n, stroke);
         }
+        // 끊긴 자리의 흔적: 다시 그으면 이어진다
+        if (!w.released) {
+          stroke
+            ..color = _a(cyan, 0.22)
+            ..strokeWidth = 1;
+          _dashedLine(c, a + u * (R * 1.6), b - u * (R * 1.6), 2, 7, stroke);
+        }
         continue;
       }
       if (ev.failT > 0) {

@@ -69,6 +69,21 @@ void main() {
     await tester.pump(const Duration(seconds: 1)); // 클리어 진동의 두 번째 두드림 타이머
   });
 
+  testWidgets('해방한 뒤에는 끊은 선을 되돌릴 수 없다', (tester) async {
+    final g = await controller(tester, {'v2.titleSeen': true});
+    final i = campaign.indexWhere((s) => s.phase == Phase.learn && s.level.plan!.cuts.isNotEmpty);
+    g.start(i);
+    closeCards(g);
+    final k = g.level.plan!.cuts.first;
+    g.world.cutEdge(k);
+    holdRelease(g);
+    expect(g.world.restoreEdge(k), false);
+    for (var k = 0; k < 600 && g.state == PlayState.play; k++) {
+      g.advance(1 / 60);
+    }
+    await tester.pump(const Duration(seconds: 1));
+  });
+
   testWidgets('준비 없이 해방하면 실패하고 시도가 줄며, 준비해 둔 것은 남긴 채 다시 해방할 수 있다', (tester) async {
     final g = await controller(tester, {'v2.titleSeen': true});
     final i = campaign.indexWhere((s) => s.phase != Phase.intro && s.level.plan!.links.isNotEmpty && s.level.plan!.cuts.isNotEmpty);
@@ -140,6 +155,12 @@ void main() {
     g.slash(m.dx - n.dx, m.dy - n.dy, m.dx + n.dx, m.dy + n.dy);
     expect(g.world.cut[k], true);
     expect(g.cuts, g.maxCuts - 1);
+    // 끊긴 자리를 다시 그으면 이어지고 예산이 돌아온다
+    g.slash(m.dx - n.dx, m.dy - n.dy, m.dx + n.dx, m.dy + n.dy);
+    expect(g.world.cut[k], false);
+    expect(g.cuts, g.maxCuts);
+    g.slash(m.dx - n.dx, m.dy - n.dy, m.dx + n.dx, m.dy + n.dy);
+    expect(g.world.cut[k], true);
     // 잇기: 점선 자리의 한쪽 룬에서 다른 쪽 룬으로
     final j = g.level.plan!.links.first;
     final s = g.level.slots[j];

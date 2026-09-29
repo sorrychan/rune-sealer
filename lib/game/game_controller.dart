@@ -443,15 +443,26 @@ class GameController extends ChangeNotifier implements WorldFx {
   }
 
   /// 드래그 중 이전 점 → 현재 점 선분으로 선 끊기 시도 (해방 전만).
+  /// 긋기: 살아 있는 선을 가로지르면 끊고, 끊긴 자리를 다시 가로지르면 잇는다(해방 전에는 되돌릴 수 있다).
   void slash(double x0, double y0, double x1, double y1) {
     if (!preparing) return;
     for (var k = 0; k < level.edges.length; k++) {
-      if (world.cut[k]) continue;
       final ed = level.edges[k];
       final ax = px(level.nodes[ed.a].x), ay = py(level.nodes[ed.a].y);
       final bx = px(level.nodes[ed.b].x), by = py(level.nodes[ed.b].y);
       final t = segCross(ax, ay, bx, by, x0, y0, x1, y1);
       if (t == null) continue;
+      if (world.cut[k]) {
+        if (!world.restoreEdge(k)) continue;
+        cuts++;
+        _moved();
+        final ev = lineVis[k];
+        ev.cutT = 0;
+        ev.linkT = 1;
+        particles.emit(ax + (bx - ax) * t, ay + (by - ay) * t, 6, GlowColor.cyan, boardSize * 0.1, runeRadius * 0.2, 0.4);
+        Sfx.play(SfxEvent.link);
+        continue;
+      }
       if (world.cursed[k]) {
         // 붉은 선은 끊을 수 없다
         if (hudShakeCut <= 0) {

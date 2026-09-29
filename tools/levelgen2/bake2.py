@@ -2,7 +2,8 @@
 
 문양(대칭군 궤도) → 핵 = 중심, 기원 = 대칭 밖 1개, 점선 자리 = 선 궤도 단위 → 규칙 입히기 → need마다 C 솔버로 최소 해·밀도.
 조건: 무준비·최단경로로 안 풀림, need ≥ 2, 이동 수 범위, 밀도 상한, 개념 관련성(그 유물의 규칙을 무시하면 틀린다),
-익히기 후반부터는 예산 안의 단순 전략(저주 격리·여러 경로)으로 안 풀림. 자리마다 후보를 모아 유물 안에서 겹치지 않게 고른다.
+익히기 4판째부터는 위험 제거만으로(저주선만 끊기·저주에만 껍데기) 안 풀림(danger_only_ok — 저주는 힘을 안 내보내니 저주선 끊기는 공짜라,
+이게 되는 판은 흐름을 따질 필요가 없다), 익히기 후반부터는 예산 안 여러 경로 해법도 금지. 자리마다 후보를 모아 유물 안에서 겹치지 않게 고른다.
 난이도 점수 = 준비 동작 수 + 0.8×(−log2 동작당 밀도) + 0.06×룬 수 + 0.08×선 수 + 0.3×고리 수 + 0.5×특수 룬 수.
 (동작당 밀도 = 밀도^(1/동작 수). 동작이 늘면 조합 밀도는 저절로 곱으로 떨어지므로, 동작 수를 두 번 세지 않게 한 동작 기준으로 본다.)
 본편(익히기 8 + 섞기 12)은 한 줄(20자리)로 보고 자리마다 룬 수·선 수·고리 수·동작 수·밀도 하한을 서서히 올린다(ramp).
@@ -20,7 +21,7 @@
 import json, math, os, random, sys, time
 from multiprocessing import Pool
 from rs2 import (Node, Edge, Level, SEAL, SOURCE, CORE, CONDUIT, CURSE, SHIELD, DEFLECT, WARDEN, PURIFIER,
-                 noprep_ok, shortest_ok, paths_ok, isolate_ok, isolate_budget_ok, ok, timing_margin, _preps, launch_options)
+                 noprep_ok, shortest_ok, paths_ok, isolate_ok, isolate_budget_ok, danger_only_ok, ok, timing_margin, _preps, launch_options)
 from patterns2 import build
 from csolve2 import csolve
 
@@ -31,8 +32,8 @@ GROUPS_BIG = [('mirror', 1), ('dihedral', 3), ('dihedral', 4), ('cyclic', 4), ('
 
 # 구간 틀. dens = 밀도 상한. 크기·동작 수·목표 점수는 ramp()가 자리마다 준다.
 TIER = {
-    'learn': dict(dens=0.34, groups=GROUPS_SMALL, capCuts=3, capLinks=2, capShells=1, time=60),
-    'mix': dict(dens=0.16, groups=GROUPS_MID, capCuts=4, capLinks=3, capShells=2, time=90),
+    'learn': dict(dens=0.34, groups=GROUPS_SMALL, capCuts=3, capLinks=2, capShells=1, time=90),
+    'mix': dict(dens=0.16, groups=GROUPS_MID, capCuts=4, capLinks=3, capShells=2, time=120),
     'deep': dict(dens=0.08, groups=GROUPS_BIG, capCuts=5, capLinks=3, capShells=2, time=180, dmin=.18, rmax=.41),
 }
 MAIN = COUNTS['learn'] + COUNTS['mix']
@@ -52,7 +53,7 @@ def ramp(relic, tier, slot):
     xadd = EXTRA_ADD.get(relic, 0)
     if tier == 'deep':
         f = slot / max(1, COUNTS['deep'] - 1)
-        return dict(n=(13, 15 + round(f)), extra=6 + round(2 * f) + xadd, rings=3, moves=(3 + add, 5 + add), dens_lo=0,
+        return dict(n=(13, 15 + round(f)), extra=6 + round(2 * f) + xadd, rings=3, moves=(3 + add, 5 + add), dens_lo=0, danger=True,
                     target=9.0 + 2.0 * f + OFFSET[relic] + add)
     k = slot if tier == 'learn' else COUNTS['learn'] + slot
     f = k / (MAIN - 1)
@@ -66,7 +67,7 @@ def ramp(relic, tier, slot):
     if k < 12: lo = max(0, lo - MV_SUB.get(relic, 0))
     if relic == 6 and k < 4: moves, lo = (1, 1), 1  # VI 익히기 앞 4판: 껍데기만으로 푸는 판 (config 가 끊기 예산을 0으로)
     if relic == 5: dlo = 0  # 굴절 판은 풀이가 원래 빡빡하다(동작당 밀도 0.17 안팎)
-    return dict(n=(nhi - 2, nhi), extra=extra + xadd, rings=rings, moves=(lo, moves[1] + add), dens_lo=dlo,
+    return dict(n=(nhi - 2, nhi), extra=extra + xadd, rings=rings, moves=(lo, moves[1] + add), dens_lo=dlo, danger=k >= 3,
                 target=target + OFFSET[relic] + add)
 # 유물마다 뒤로 갈수록 조금씩 어렵게 (새 유물의 익히기 첫 판은 앞 유물 섞기 끝보다 쉽다)
 OFFSET = {1: -0.8, 2: -0.4, 3: 0.0, 4: 0.2, 5: 0.4, 6: 0.5, 7: 0.7}
@@ -89,7 +90,7 @@ RELIC = {
          mix=C(shields=(1, 2), curses=(0, 1), hp2=.25, dir=.2, slots=(0, 1), conduit=.2, rel=['shield']),
          deep=C(shields=(1, 2), curses=(1, 2), hp2=.3, dir=.25, slots=(0, 1), conduit=.2, rel=['shield'])),
     5: C(learn=C(deflects=(1, 1), curses=(0, 1), rel=['deflect']),
-         mix=C(deflects=(1, 2), curses=(1, 1), shields=(0, 1), hp2=.2, dir=.15, slots=(0, 1), rel=['deflect']),
+         mix=C(deflects=(1, 2), curses=(0, 1), shields=(0, 1), hp2=.2, dir=.15, slots=(0, 1), rel=['deflect']),  # 저주 0도 허용: 굴절 판은 저주보다 재봉인이 축
          deep=C(deflects=(1, 2), curses=(1, 2), shields=(0, 1), hp2=.25, dir=.2, slots=(0, 1), rel=['deflect'])),
     6: C(learn=C(wardens=(1, 1), curses=(1, 1), minShells=1, capCuts=1),
          mix=C(wardens=(1, 1), curses=(1, 2), shields=(0, 1), hp2=.25, dir=.15, slots=(0, 1), minShells=1, capCuts=2),
@@ -117,6 +118,11 @@ def config(relic, tier, slot):
     cfg.update(rc)
     if phase_of(tier, slot) == 'late': cfg.update(late)
     if relic == 6 and tier == 'learn' and slot < 4: cfg['capCuts'] = 0  # 껍데기만으로 푸는 판 (RELIC 의 capCuts 를 덮는다)
+    if cfg['danger'] and tier == 'learn' and relic in (1, 3, 4, 6):
+        # 위험 제거 금지 익히기(1동작): 저주가 둘이거나 선이 여럿 닿아야 "길목 하나를 끊어 저주를 굶기는" 수가 생긴다 → 저주 1~2개, 선 여유 +2.
+        # V(굴절)·VII(정화)은 저주가 판의 축이 아니라 뺀다.
+        cfg['curses'] = (max(1, cfg.get('curses', (0, 0))[0]), max(2, cfg.get('curses', (0, 0))[1]))
+        cfg['extra'] += 2
     return cfg
 
 
@@ -155,8 +161,9 @@ def decorate(rng, pat, cfg):
             c = [i for i in range(1, N) if nodes[i].type == SEAL and deg[i] >= (2 if t == DEFLECT else 1)
                  and (t != WARDEN or deg[i] <= 2) and all(nodes[j].type == SEAL for j in adj[i])]
             if not c: return None
-            if t in (CURSE, SHIELD):  # 선이 적게 닿는 쪽 절반에서
-                c.sort(key=lambda i: deg[i])
+            if t in (CURSE, SHIELD):
+                # 위험 제거 금지 판: 선이 많이 닿는 안쪽 절반(저주선을 다 끊을 수 없게). 그 밖: 적게 닿는 쪽 절반.
+                c.sort(key=lambda i: -deg[i] if cfg.get('danger') else deg[i])
                 c = c[:max(1, (len(c) + 1) // 2)]
             nodes[rng.choice(c)].type = t
     # 붉은 선 + 정화 룬: 붉은 선 궤도를 고르고, 정화 룬의 길(2~4칸)이 붉은 선 끝을 지나게 한다
@@ -289,7 +296,7 @@ def region(r):
 
 def metrics(lv):
     return dict(noprep=noprep_ok(lv), shortest=shortest_ok(lv), paths=paths_ok(lv), pathsBudget=paths_ok(lv, True),
-                isolate=isolate_ok(lv), isolateBudget=isolate_budget_ok(lv))
+                isolate=isolate_ok(lv), isolateBudget=isolate_budget_ok(lv), dangerOnly=danger_only_ok(lv))
 
 
 def to_json(lv, r, relic, tier, slot, group, sc, dens, attempt, m):
@@ -321,7 +328,7 @@ def make_one(args):
     late = phase_of(tier, slot) == 'late'
     t0 = time.time()
     cands = []
-    stats = dict(patterns=0, solved=0, noprep=0, shortest=0, paths=0, pathsBudget=0, isolate=0, isolateBudget=0, irrelevant=0, passed=0)
+    stats = dict(patterns=0, solved=0, noprep=0, shortest=0, paths=0, pathsBudget=0, isolate=0, isolateBudget=0, dangerOnly=0, irrelevant=0, passed=0)
     for attempt in range(20000):
         if time.time() - t0 > (cfg['time'] if cands else cfg['time'] * 3): break
         g, n = cfg['groups'][(slot + attempt) % len(cfg['groups'])]
@@ -346,11 +353,12 @@ def make_one(args):
             stats['solved'] += 1
             lv.cuts, lv.links, lv.shells = len(r['cuts']), len(r['links']), len(r['shells'])
             m = metrics(lv)
-            for key in ('noprep', 'shortest', 'paths', 'pathsBudget', 'isolate', 'isolateBudget'): stats[key] += m[key]
+            for key in ('noprep', 'shortest', 'paths', 'pathsBudget', 'isolate', 'isolateBudget', 'dangerOnly'): stats[key] += m[key]
             moves = lv.cuts + lv.links + lv.shells
             if m['noprep'] or m['shortest']: continue
             # 익히기 후반부터: 예산 안의 단순 전략(저주 격리·여러 경로)으로 풀리면 버린다 (V1 II의 문제)
             if (late or tier != 'learn') and (m['isolateBudget'] or m['pathsBudget']): continue
+            if cfg['danger'] and m['dangerOnly']: continue  # 위험 제거만으로 풀리는 판
             if not (cfg['moves'][0] <= moves <= cfg['moves'][1]):
                 stats['moves'] = stats.get('moves', 0) + 1
                 continue
@@ -387,7 +395,8 @@ def signature(c):
         deg[a] += 1
         deg[b] += 1
     types = sorted((t, hp) for _, _, t, hp, _ in c['nodes'])
-    return (c['group'], len(c['nodes']), c['need'], c['cuts'], c['links'], c['shells'], tuple(sorted(deg)), tuple(types), len(c['slots']))
+    special_deg = tuple(sorted(deg[i] for i, (_, _, t, _, _) in enumerate(c['nodes']) if t not in ('seal', 'core')))  # 기원·특수 룬의 선 수
+    return (c['group'], len(c['nodes']), c['need'], c['cuts'], c['links'], c['shells'], tuple(sorted(deg)), tuple(types), len(c['slots']), special_deg)
 
 
 def pick_distinct(results):
@@ -419,7 +428,7 @@ def bake(relic):
     for r in out:
         m = r['metrics']
         print(f"  {r['tier']:5} {r['group']:10} N={len(r['nodes']):2} E={len(r['edges']):2} need={r['need']} c={r['cuts']} l={r['links']} s={r['shells']} "
-              f"L={len(r['launches'])} dens={r['dens']:.3f} score={r['score']:.2f} iso={int(m['isolateBudget'])} path={int(m['pathsBudget'])}", flush=True)
+              f"L={len(r['launches'])} dens={r['dens']:.3f} score={r['score']:.2f} iso={int(m['isolateBudget'])} path={int(m['pathsBudget'])} danger={int(m['dangerOnly'])}", flush=True)
     for f in fails: print('  FAIL', f['tier'], f['slot'], f['stats'], flush=True)
     for t in COUNTS:
         st = {}
@@ -428,7 +437,7 @@ def bake(relic):
                 for k, v in r['stats'].items(): st[k] = st.get(k, 0) + v
         n = max(1, st['solved'])
         print(f"  후보 풀({t}): 문양 {st['patterns']}, 풀린 (문양,need) {st['solved']} — 무준비 {st['noprep'] / n:.0%} "
-              f"예산 안 격리 {st['isolateBudget'] / n:.0%} 예산 안 여러 경로 {st['pathsBudget'] / n:.0%} 개념 무관 {st['irrelevant'] / n:.0%} 통과 {st['passed'] / n:.0%}", flush=True)
+              f"예산 안 격리 {st['isolateBudget'] / n:.0%} 위험 제거만 {st['dangerOnly'] / n:.0%} 예산 안 여러 경로 {st['pathsBudget'] / n:.0%} 개념 무관 {st['irrelevant'] / n:.0%} 통과 {st['passed'] / n:.0%}", flush=True)
 
 
 if __name__ == '__main__':

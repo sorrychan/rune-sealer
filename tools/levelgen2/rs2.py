@@ -364,6 +364,22 @@ def isolate_ok(level):
     return ok(level, cuts)
 
 
+def danger_only_ok(level):
+    """위험 제거만으로 풀리는가: 판의 예산 안에서 저주·방패 저주에 닿은 선만 끊고(껍데기는 저주에만 씌우고) 잇기·구슬 없이 풀리면 True.
+    저주는 힘을 내보내지 않으므로 저주선 끊기는 늘 공짜다 — 이게 되는 판은 힘의 흐름을 따질 필요가 없다."""
+    import itertools
+    n = level.nodes
+    dl = [k for k in cut_candidates(level) if n[level.edges[k].a].curse_like or n[level.edges[k].b].curse_like]
+    cs = [i for i, o in enumerate(n) if o.curse_like]
+    for nc in range(0, min(level.cuts, len(dl)) + 1):
+        for c in itertools.combinations(dl, nc):
+            for ns in range(0, min(level.shells, len(cs)) + 1):
+                if nc + ns == 0: continue
+                for s in itertools.combinations(cs, ns):
+                    if ok(level, list(c), [], list(s)): return True
+    return False
+
+
 def isolate_budget_ok(level):
     """저주 격리를 예산 안에서 할 수 있고 그것으로 풀리는가 (링크 없이)."""
     n = level.nodes
