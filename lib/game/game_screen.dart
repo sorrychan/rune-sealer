@@ -5,7 +5,7 @@
 /// - 수호 룬: 껍데기 끌기. 정화 룬: 구슬 끌기(놓아 둔 칸에서 해방 순간 터진다).
 /// - 점선이 닿은 룬·껍데기를 쓴 룬: 잇기(되돌리기) / 껍데기 옮기기.
 /// - 그 밖: 14px 넘게 움직이면 선 끊기. 룬을 그냥 누르면 살짝 눌릴 뿐 아무 일도 없다.
-/// 보드 위쪽 HUD를 길게 누르면 이 판의 규칙 카드를 다시 본다.
+/// 물음표 버튼(또는 보드 위쪽 HUD 길게 누르기)으로 이 판의 규칙을 시연 카드로 본다. 카드는 저절로 열리지 않는다.
 library;
 
 import 'dart:async';
@@ -18,7 +18,7 @@ import '../core/v2/hint.dart';
 import '../levels/mechanics.dart';
 import 'game_controller.dart';
 import 'game_painter.dart';
-import 'rune_icons.dart';
+import 'rule_demo.dart';
 import 'sfx.dart';
 import '../app/routes.dart';
 import '../screens/title_screen.dart';
@@ -299,7 +299,8 @@ class _ControlBar extends StatelessWidget {
             const SizedBox(width: 22),
           ],
           _RoundButton(icon: Icons.refresh_rounded, label: '다시 하기', onTap: g.restart),
-          // 규칙 카드는 HUD를 길게 눌러 다시 본다 (버튼 없음)
+          const SizedBox(width: 22),
+          _HelpButton(g: g),
           if (!g.isTutorial) ...[
             const SizedBox(width: 22),
             _HintButton(g: g),
@@ -312,6 +313,66 @@ class _ControlBar extends StatelessWidget {
       ),
     );
   }
+}
+
+/// 물음표: 이 판의 규칙을 시연으로 본다. 아직 안 본 규칙이 있으면 금색으로 맥동한다.
+class _HelpButton extends StatelessWidget {
+  final GameController g;
+  const _HelpButton({required this.g});
+
+  @override
+  Widget build(BuildContext context) {
+    final fresh = g.freshRules.isNotEmpty;
+    return Semantics(
+      button: true,
+      label: '규칙 보기',
+      child: Material(
+        color: Colors.transparent,
+        shape: CircleBorder(side: BorderSide(color: (fresh ? gold : ink).withAlpha(fresh ? 170 : 46))),
+        child: InkWell(
+          customBorder: const CircleBorder(),
+          onTap: () {
+            Sfx.play(SfxEvent.ui);
+            g.showHelp();
+          },
+          child: SizedBox(
+            width: 42,
+            height: 42,
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                if (fresh)
+                  _Pulse(child: Container(width: 42, height: 42, decoration: BoxDecoration(shape: BoxShape.circle, color: gold.withAlpha(28)))),
+                Icon(Icons.question_mark_rounded, size: 18, color: (fresh ? gold : ink).withAlpha(fresh ? 230 : 140)),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 느리게 커졌다 작아지는 맥동.
+class _Pulse extends StatefulWidget {
+  final Widget child;
+  const _Pulse({required this.child});
+
+  @override
+  State<_Pulse> createState() => _PulseState();
+}
+
+class _PulseState extends State<_Pulse> with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 1400))..repeat(reverse: true);
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => ScaleTransition(scale: Tween(begin: 0.9, end: 1.25).animate(CurvedAnimation(parent: _c, curve: Curves.easeInOut)), child: widget.child);
 }
 
 /// 힌트 버튼. 누를 때마다 한 단계씩 구체적이 되고, 아래 점 세 개가 지금 단계를 보여준다.
@@ -469,7 +530,7 @@ class _RoundButton extends StatelessWidget {
   }
 }
 
-/// 규칙 설명 카드. 새 규칙이 처음 나오는 레벨에서만 자동으로 열리고, HUD를 길게 눌러 다시 볼 수 있다.
+/// 규칙 카드: 작은 판에서 그 규칙이 실제로 움직이는 시연 + 제목 + 한 줄. 물음표 버튼으로 연다.
 class _MechanicCard extends StatelessWidget {
   final GameController g;
   const _MechanicCard({required this.g});
@@ -496,7 +557,7 @@ class _MechanicCard extends StatelessWidget {
                   : ConstrainedBox(
                       constraints: const BoxConstraints(maxWidth: 320),
                       child: Container(
-                        padding: const EdgeInsets.fromLTRB(24, 26, 24, 20),
+                        padding: const EdgeInsets.fromLTRB(20, 22, 20, 18),
                         decoration: BoxDecoration(
                           color: const Color(0xFF1D1829),
                           borderRadius: BorderRadius.circular(4),
@@ -515,7 +576,7 @@ class _MechanicCard extends StatelessWidget {
                                 child: Text('${g.cardIndex} / ${g.cardTotal}',
                                     style: const TextStyle(fontSize: 12, color: Color(0xFFA99C86))),
                               ),
-                            SizedBox(width: 132, height: 88, child: CustomPaint(painter: RuneIconPainter(id!))),
+                            RuleDemo(id: id!),
                             const SizedBox(height: 14),
                             Text(info.title,
                                 style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w700, color: gold, letterSpacing: 0.4)),

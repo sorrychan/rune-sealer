@@ -281,7 +281,22 @@ class GamePainter extends CustomPainter {
           ..strokeWidth = 1.5;
         _dashedLine(c, a + u * R, b - u * R, 2, 8, stroke);
       }
+      // 굴절 룬이 튕겨 보낼 방향: 그 룬에 닿은 선마다 룬 바로 바깥에 바깥쪽을 가리키는 작은 보라 화살촉
+      if (touchD) {
+        if (na.type == RuneType.deflect && w.sh[ia] > 0) _deflectTip(c, a, u, R, stroke);
+        if (nb.type == RuneType.deflect && w.sh[ib] > 0) _deflectTip(c, b, -u, R, stroke);
+      }
     }
+  }
+
+  void _deflectTip(Canvas c, Offset from, Offset u, double R, Paint stroke) {
+    final n = Offset(-u.dy, u.dx);
+    final m = from + u * (R * 1.45 + 1.5 * math.sin(g.time * 3));
+    final path = Path()
+      ..moveTo(m.dx - u.dx * 4 + n.dx * 3.5, m.dy - u.dy * 4 + n.dy * 3.5)
+      ..lineTo(m.dx, m.dy)
+      ..lineTo(m.dx - u.dx * 4 - n.dx * 3.5, m.dy - u.dy * 4 - n.dy * 3.5);
+    c.drawPath(path, stroke..color = _a(violet, 0.85)..strokeWidth = 1.6);
   }
 
   void _dashedLine(Canvas c, Offset a, Offset b, double on, double off, Paint p) {

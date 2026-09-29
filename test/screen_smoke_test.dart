@@ -58,6 +58,15 @@ void main() {
         await tester.tap(find.text('알겠어요'));
         await frames(tester, 3);
       }
+      // 물음표 → 시연 카드가 돈다 → 닫기
+      await tester.tap(find.byIcon(Icons.question_mark_rounded));
+      await frames(tester, 3);
+      expect(g.cardOpen, true);
+      await frames(tester, 150); // 시연이 준비 → 해방 → 연쇄까지 돈다
+      while (g.cardOpen) {
+        await tester.tap(find.text('알겠어요'));
+        await frames(tester, 3);
+      }
       // 힌트 버튼 (도입 판은 없음)
       if (!l.isTutorial) {
         await tester.tap(find.byIcon(Icons.lightbulb_outline_rounded));

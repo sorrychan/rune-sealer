@@ -182,19 +182,25 @@ void main() {
     expect(g.store.titleSeen, true);
     await tester.pump(const Duration(seconds: 1));
   });
-  testWidgets('설명 카드는 한 판에 한 장까지이고, 콜드 오픈에서는 카드 없이 한 줄 안내만 나온다', (tester) async {
+  testWidgets('설명 카드는 저절로 열리지 않고, 새 규칙이 있는 판은 물음표가 맥동하며, 카드를 닫으면 본 것으로 기록된다', (tester) async {
     final g = await controller(tester, {});
     for (var i = 0; i < coldOpenCount; i++) {
       g.start(i, coldOpen: true);
       expect(g.cardOpen, false, reason: '콜드 오픈 ${campaign[i].key}');
+      expect(g.freshRules, isEmpty, reason: '콜드 오픈은 본 것으로 친다');
     }
+    final ring = campaign.indexWhere((s) => s.level.lesson == 'ring');
+    g.start(ring);
+    expect(g.cardOpen, false);
+    expect(g.freshRules, ['ring']);
+    g.showHelp();
+    expect(g.cardTotal, greaterThan(1), reason: '이 판의 규칙 전부');
+    closeCards(g);
+    expect(g.freshRules, isEmpty);
     for (var i = coldOpenCount; i < campaign.length; i++) {
       g.start(i);
-      expect(g.cardTotal <= 1 || !g.cardOpen, true, reason: campaign[i].key);
-      closeCards(g);
+      expect(g.cardOpen, false, reason: campaign[i].key);
     }
-    // 새 규칙마다 카드는 도입 판에서 딱 한 번
-    expect(g.store.seenCards.toSet().containsAll(['ring', 'link', 'conduit', 'dir', 'absorb', 'deflect', 'shell', 'purify']), true);
   });
 
   testWidgets('콜드 오픈: 첫 판은 해방 안내, 끊기 판에서 그냥 해방하면 저주 안내가 먼저 뜨고 길잡이는 그 뒤에', (tester) async {

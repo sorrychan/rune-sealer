@@ -222,20 +222,11 @@ class GameController extends ChangeNotifier implements WorldFx {
     levelFade = 1;
     particles.clear();
     _sayT = 0;
-    // 설명 카드는 한 판에 한 장까지: 도입 판이 가르치는 규칙 하나를 처음 한 번만. 나머지 규칙은 해 보며 겪고,
-    // HUD를 길게 눌러 볼 수 있다. 콜드 오픈은 카드 없이 길잡이와 한 줄 안내(caption)로만 가르친다.
-    final fresh = <String>[];
-    final lesson = stage.phase == Phase.intro ? level.lesson : null;
-    if (lesson != null && mechanicInfo.containsKey(lesson) && !store.hasSeen(lesson)) fresh.add(lesson);
-    if (stage.face == Face.erode && !store.hasSeen(ProgressStore.seenErodeFirst)) {
-      store.markSeen(ProgressStore.seenErodeFirst);
-      if (!store.hasSeen('purify')) fresh.add('purify');
-    }
-    if (coldOpen) {
-      fresh.forEach(store.markSeen);
-    } else if (fresh.isNotEmpty) {
-      openCard(fresh.toSet().toList(), markSeen: true);
-    }
+    cardQueue.clear();
+    // 설명 카드는 저절로 열리지 않는다. 아직 안 본 규칙이 있는 판에서는 물음표 버튼이 맥동하고(freshRules),
+    // 누르면 그 판의 규칙을 시연으로 본다. 콜드 오픈 세 판은 길잡이와 한 줄 안내(caption)만으로 가르치므로 본 것으로 친다.
+    if (coldOpen) mechanicsOf(level).forEach(store.markSeen);
+    if (stage.face == Face.erode) store.markSeen(ProgressStore.seenErodeFirst);
     notifyListeners();
   }
 
@@ -337,7 +328,11 @@ class GameController extends ChangeNotifier implements WorldFx {
     if (next < campaign.length) load(next);
   }
 
-  void showHelp() => openCard(mechanicsOf(level), markSeen: false);
+  /// 물음표 버튼·HUD 길게 누르기: 이 판의 규칙을 시연 카드로. 닫으면 본 것으로 기록한다.
+  void showHelp() => openCard(mechanicsOf(level), markSeen: true);
+
+  /// 이 판에 있는데 아직 시연을 안 본 규칙. 비어 있지 않으면 물음표가 맥동한다.
+  List<String> get freshRules => mechanicsOf(level).where((m) => !store.hasSeen(m)).toList();
 
   // ── 한 줄 안내 ──
   // 카드 대신 화면 아래에 잠깐 뜨는 한 줄. 처음 겪은 일(저주에 닿아 실패 등)을 바로 뒤에 한 번 짚고,
