@@ -13,6 +13,7 @@ import '../core/v2/level.dart';
 import '../levels/campaign.dart';
 import 'game_controller.dart';
 import 'particle_pool.dart';
+import 'rune_look.dart';
 
 const _tau = math.pi * 2;
 const gold = Color(0xFFD9AE5F);
@@ -154,9 +155,6 @@ class GamePainter extends CustomPainter {
     }
   }
 
-  /// 힘을 다 쓴 룬 (깨진 봉인 룬, 전달한 통로, 해방된 기원).
-  bool _spentAt(int i) => g.world.broken[i] || g.world.relayed[i];
-
   // ── 레이라인과 점선 자리 ──
   void _lines(Canvas c) {
     final R = g.runeRadius;
@@ -254,17 +252,23 @@ class GamePainter extends CustomPainter {
         }
         continue;
       }
+      final passed = w.passedAt[k];
+      if (passed >= 0) {
+        // 힘이 지나간 선: 옅은 금빛 흔적 (도착 직후에는 흐르던 밝기에서 가라앉는다)
+        stroke
+          ..color = _a(gold, trailAlpha((g.clock - passed) / GameController.speed))
+          ..strokeWidth = Look.lineWidth;
+        c.drawLine(a, b, stroke);
+        continue;
+      }
       final directed = w.lineDirected[k];
-      final spent = _spentAt(ia) && _spentAt(ib);
       final toCurse = w.isCurseLikeAt(ib) || (!directed && w.isCurseLikeAt(ia));
       final touchD = na.type == RuneType.deflect || nb.type == RuneType.deflect;
-      var col = toCurse ? const Color(0xFFE0445A) : (touchD ? violet : cyan);
-      if (spent) col = gold;
+      final col = toCurse ? const Color(0xFFE0445A) : (touchD ? violet : cyan);
       stroke
-        ..color = _a(col, spent ? 0.07 : 0.16)
+        ..color = _a(col, 0.16)
         ..strokeWidth = 2.5;
       c.drawLine(a, b, stroke);
-      if (spent) continue;
       if (directed) {
         // 흐르는 화살표 a → b
         const gap = 22.0;
@@ -340,54 +344,23 @@ class GamePainter extends CustomPainter {
   // ── 이동 중인 힘 ──
   void _energies(Canvas c) {
     final R = g.runeRadius;
+    final flow = Paint()
+      ..strokeCap = StrokeCap.round
+      ..strokeWidth = Look.lineWidth
+      ..color = _a(gold, Look.lineFlow);
     for (final q in g.world.queue) {
       final k = math.min(1.0, (g.clock - q.start) / q.duration);
       if (k < 0) continue;
       final na = g.level.nodes[q.from], nb = g.level.nodes[q.to];
       final pos = Offset(g.px(na.x + (nb.x - na.x) * k), g.py(na.y + (nb.y - na.y) * k));
+      // 금빛이 선을 타고 흐른다: 출발 룬에서 힘의 머리까지
+      if (!q.violet) c.drawLine(g.pos(q.from), pos, flow);
       g.atlas.drawGlow(c, q.violet ? GlowColor.violet : GlowColor.gold, pos, R * 0.55, 0.85);
       c.drawCircle(pos, 2.5, Paint()..color = q.violet ? const Color(0xFFD6C6FB) : const Color(0xFFF3DFB4));
     }
   }
 
   // ── 룬 ──
-  void _glyph(Canvas c, int glyph, double R, Paint p) {
-    final path = Path();
-    switch (glyph) {
-      case 0:
-        for (var i = 0; i < 3; i++) {
-          final an = -math.pi / 2 + i * _tau / 3;
-          final pt = Offset(math.cos(an) * R, math.sin(an) * R);
-          if (i == 0) {
-            path.moveTo(pt.dx, pt.dy);
-          } else {
-            path.lineTo(pt.dx, pt.dy);
-          }
-        }
-        path.close();
-        path.moveTo(0, -R);
-        path.lineTo(0, R * 0.5);
-      case 1:
-        path.moveTo(-R, 0);
-        path.lineTo(R, 0);
-        path.moveTo(0, -R);
-        path.lineTo(0, R);
-      case 2:
-        path.moveTo(0, -R);
-        path.lineTo(0, R);
-        path.moveTo(-R * .7, -R * .3);
-        path.lineTo(0, R * .2);
-        path.lineTo(R * .7, -R * .3);
-      default:
-        path.moveTo(0, -R);
-        path.lineTo(R * .8, 0);
-        path.lineTo(0, R);
-        path.lineTo(-R * .8, 0);
-        path.close();
-    }
-    c.drawPath(path, p);
-  }
-
   void _nodes(Canvas c) {
     final R = g.runeRadius;
     final w = g.world;
@@ -396,6 +369,8 @@ class GamePainter extends CustomPainter {
       ..style = PaintingStyle.stroke
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round;
+    // 기원·봉인 룬·통로·핵의 상태별 밝기는 rune_look 이 그린다 (규칙 시연 카드와 같은 함수)
+    void glow(double r, double a) => g.atlas.drawGlow(c, GlowColor.gold, Offset.zero, r, a);
     for (var i = 0; i < g.level.nodes.length; i++) {
       final n = g.level.nodes[i];
       final v = g.vis[i];
@@ -407,15 +382,12 @@ class GamePainter extends CustomPainter {
       if (v.press > 0) c.scale(1 - 0.1 * v.press);
       switch (w.typeOf(i)) {
         case RuneType.source:
-          _source(c, i, R, v, fill, stroke);
+          paintSource(c, R, released: w.released, time: g.time, flash: v.flash, glow: glow);
+          _holdArc(c, i, R, stroke);
         case RuneType.core:
-          _core(c, R, v, fill, stroke);
+          paintCore(c, R, accent: _coreColor, need: g.level.need, got: w.got, pulse: v.core, time: g.time, glow: glow);
         case RuneType.conduit:
-          final done = w.relayed[i];
-          if (v.flash > 0) g.atlas.drawGlow(c, GlowColor.gold, Offset.zero, R * 0.9, v.flash * 0.4);
-          c.drawCircle(Offset.zero, R * 0.3, fill..color = const Color(0xFF1A1720));
-          c.drawCircle(Offset.zero, R * 0.3, stroke..color = _a(done ? gold : ash, done ? 0.6 : 0.9)..strokeWidth = 1.6);
-          c.drawCircle(Offset.zero, R * 0.1, Paint()..color = _a(done ? gold : ash, 0.9));
+          paintConduit(c, R, lit: v.relay, glow: glow);
         case RuneType.purifier:
           final placed = w.drop[i] >= 0 || g.orbDrag == i;
           if (!w.spent[i]) {
@@ -491,21 +463,9 @@ class GamePainter extends CustomPainter {
                 stroke..color = _a(silver, 0.9)..strokeWidth = 1.6);
           }
         case RuneType.seal:
-          if (w.broken[i]) {
-            _dashedCircle(c, R * 0.7, 2, 5, stroke..color = _a(gold, 0.14 + v.flash * 0.45)..strokeWidth = 1.3);
-          } else {
-            g.atlas.drawGlow(c, GlowColor.gold, Offset.zero, R * 1.45, 0.12 + 0.04 * math.sin(g.time * 1.8 + n.x * 9) + v.flash * 0.25);
-            if (v.vflash > 0) g.atlas.drawGlow(c, GlowColor.violet, Offset.zero, R * 1.6, v.vflash * 0.4);
-            c.drawCircle(Offset.zero, R * 0.7, fill..color = const Color(0xFF1D1608));
-            c.drawCircle(Offset.zero, R * 0.7, stroke..color = gold..strokeWidth = 1.8);
-            _glyph(c, v.glyph, R * 0.34, stroke..strokeWidth = 1.6);
-            for (var k = 1; k < w.hp[i]; k++) {
-              c.save();
-              c.rotate(g.time * (k.isOdd ? 0.35 : -0.3));
-              _dashedCircle(c, R * (0.7 + k * 0.22), R * 0.34, R * 0.16, stroke..color = _a(gold, 0.7 - k * 0.12)..strokeWidth = 1.8);
-              c.restore();
-            }
-          }
+          if (v.vflash > 0) g.atlas.drawGlow(c, GlowColor.violet, Offset.zero, R * 1.6, v.vflash * 0.4);
+          paintSeal(c, R,
+              broken: w.broken[i], hp: w.hp[i], cracks: cracksOf(w, i), seed: i, glyph: v.glyph, lit: v.lit, flash: v.flash, time: g.time, glow: glow);
       }
       // 껍데기: 룬 종류와 무관하게 바깥에 은백 실선 고리 (집어 든 한 겹은 빼고)
       final sh = w.shell[i] - (g.shellFrom == i && g.shellDrag != null ? 1 : 0);
@@ -524,55 +484,13 @@ class GamePainter extends CustomPainter {
     }
   }
 
-  /// 기원 룬: 봉인 룬의 큰 형태(겹 테두리). 누르는 동안 둘레에 원호가 차오른다. 해방되면 흐려진다.
-  void _source(Canvas c, int i, double R, NodeVis v, Paint fill, Paint stroke) {
-    final done = g.world.released;
-    final r = R * 0.86;
-    if (!done) {
-      g.atlas.drawGlow(c, GlowColor.gold, Offset.zero, R * 1.8, 0.2 + 0.06 * math.sin(g.time * 2.2) + v.flash * 0.3);
-    } else if (v.flash > 0) {
-      g.atlas.drawGlow(c, GlowColor.gold, Offset.zero, R * 2.2, v.flash * 0.5);
-    }
-    c.drawCircle(Offset.zero, r, fill..color = const Color(0xFF221A0A));
-    c.drawCircle(Offset.zero, r, stroke..color = _a(gold, done ? 0.35 : 1)..strokeWidth = 2);
-    c.drawCircle(Offset.zero, r * 0.72, stroke..color = _a(gold, done ? 0.25 : 0.8)..strokeWidth = 1.4);
-    // 안쪽 문양: 여덟 갈래 빛살
-    final ray = Paint()
-      ..color = _a(gold, done ? 0.25 : 0.7)
-      ..strokeWidth = 1.3
-      ..strokeCap = StrokeCap.round;
-    for (var k = 0; k < 8; k++) {
-      final an = k * _tau / 8 + g.time * 0.2;
-      c.drawLine(Offset(math.cos(an), math.sin(an)) * r * 0.18, Offset(math.cos(an), math.sin(an)) * r * (k.isEven ? 0.5 : 0.36), ray);
-    }
-    if (g.holdNode == i) {
-      final t = g.holdT.clamp(0.0, 1.0);
-      c.drawArc(Rect.fromCircle(center: Offset.zero, radius: R * 1.25), -math.pi / 2, _tau * t, false,
-          stroke..color = _a(const Color(0xFFF3DFB4), 0.95)..strokeWidth = 3);
-      g.atlas.drawGlow(c, GlowColor.gold, Offset.zero, R * (1.6 + t), 0.2 + 0.3 * t);
-    }
-  }
-
-  /// 핵: 유물 강조색의 빈 원. need칸으로 나뉜 고리가 받은 힘만큼 차오른다.
-  void _core(Canvas c, double R, NodeVis v, Paint fill, Paint stroke) {
-    final col = _coreColor;
-    final need = math.max(1, g.level.need);
-    final got = g.world.got;
-    final full = got >= need;
-    g.atlas.drawGlow(c, GlowColor.gold, Offset.zero, R * 1.7, 0.08 + (full ? 0.25 : 0) + v.core * 0.35);
-    c.drawCircle(Offset.zero, R * 0.78, fill..color = Color.alphaBlend(_a(col, 0.1 + 0.25 * math.min(1.0, got / need)), const Color(0xFF15111F)));
-    c.drawCircle(Offset.zero, R * 0.78, stroke..color = _a(col, 0.9)..strokeWidth = 1.8);
-    // need칸 고리
-    const gapA = 0.18;
-    final seg = _tau / need;
-    for (var k = 0; k < need; k++) {
-      final on = k < got;
-      c.drawArc(Rect.fromCircle(center: Offset.zero, radius: R * 1.05), -math.pi / 2 + k * seg + gapA / 2, seg - gapA, false,
-          stroke..color = on ? col : _a(ink, 0.42 + 0.08 * math.sin(g.time * 2 + k))..strokeWidth = on ? 3.4 : 2.6);
-    }
-    // 가운데: 빈 원이 찬 만큼 채워진다
-    final f = math.min(1.0, got / need);
-    if (f > 0) c.drawCircle(Offset.zero, R * 0.55 * f, Paint()..color = _a(col, 0.55 + 0.35 * v.core));
+  /// 기원 룬을 누르는 동안 둘레에 차오르는 원호.
+  void _holdArc(Canvas c, int i, double R, Paint stroke) {
+    if (g.holdNode != i) return;
+    final t = g.holdT.clamp(0.0, 1.0);
+    c.drawArc(Rect.fromCircle(center: Offset.zero, radius: R * 1.25), -math.pi / 2, _tau * t, false,
+        stroke..color = _a(goldHot, 0.95)..strokeWidth = 3);
+    g.atlas.drawGlow(c, GlowColor.gold, Offset.zero, R * (1.6 + t), 0.2 + 0.3 * t);
   }
 
   /// 정화 구슬: 끌고 있거나 놓아 둔 구슬, 경로, 해방하면 터질 룬과 거기서 정화될 붉은 선·저주.

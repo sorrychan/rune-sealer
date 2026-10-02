@@ -38,6 +38,32 @@ void main() {
     expect(w.broken[1], true);
   });
 
+  test('화면용 기록: 금색 힘이 지나간 선에만 도착 시각이 남는다 (끊긴 선·닿지 않은 선은 -1)', () {
+    // 기원 0 → a 1 → 핵 3, 곁가지 a → b 2 는 끊는다, 4 는 외딴 룬
+    const l = Level(
+      nodes: [RuneNode(0.1, 0.5, type: RuneType.source), RuneNode(0.4, 0.5), RuneNode(0.4, 0.9), RuneNode(0.8, 0.5, type: RuneType.core), RuneNode(0.8, 0.9)],
+      edges: [Edge(0, 1), Edge(1, 3), Edge(1, 2), Edge(2, 4)],
+      sources: [0],
+      core: 3,
+      need: 1,
+    );
+    final w = World(l);
+    expect(w.passedAt, everyElement(-1));
+    w.cutEdge(2);
+    w.release();
+    expect(w.passedAt, everyElement(-1), reason: '출발만 했고 아직 도착 전');
+    w.step(double.infinity);
+    expect(w.solved, true);
+    expect(w.passedAt[0], closeTo(0.3, 1e-9));
+    expect(w.passedAt[1], closeTo(0.7, 1e-9));
+    expect(w.passedAt[2], -1);
+    expect(w.passedAt[3], -1);
+    // 저주에 닿은 선도 지나간 선이다 (어디서 샜는지 보여 준다)
+    final f = run(line([const RuneNode(0.5, 0.5, type: RuneType.curse)]));
+    expect(f.failed, true);
+    expect(f.passedAt, [closeTo(0.4, 1e-9), -1]);
+  });
+
   test('준비 동작은 해방 뒤에는 둘 수 없다', () {
     final l = line([const RuneNode(0.5, 0.5)]);
     final w = World(l)..release();

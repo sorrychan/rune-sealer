@@ -21,6 +21,7 @@ import 'game_painter.dart';
 import 'rule_demo.dart';
 import 'sfx.dart';
 import '../app/routes.dart';
+import '../app/theme.dart' show accentOf;
 import '../screens/title_screen.dart';
 
 /// 프레임 시간 기록 (진단용). 18ms를 넘긴 프레임을 빌드/래스터 시간과 그때의 상태와 함께 콘솔에 찍는다. 확인이 끝나면 false로.
@@ -583,7 +584,7 @@ class _MechanicCard extends StatelessWidget {
                                 child: Text('${g.cardIndex} / ${g.cardTotal}',
                                     style: const TextStyle(fontSize: 12, color: Color(0xFFA99C86))),
                               ),
-                            RuleDemo(id: id!),
+                            RuleDemo(id: id!, accent: accentOf(g.stage.chapter.id)),
                             const SizedBox(height: 14),
                             Text(info.title,
                                 style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w700, color: gold, letterSpacing: 0.4)),

@@ -12,6 +12,7 @@ import 'package:rune_seal/core/v2/solver.dart';
 import 'package:rune_seal/game/game_controller.dart';
 import 'package:rune_seal/game/game_painter.dart';
 import 'package:rune_seal/game/particle_pool.dart';
+import 'package:rune_seal/game/rune_look.dart';
 import 'package:rune_seal/levels/campaign.dart';
 import 'package:rune_seal/levels/daily.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -55,6 +56,32 @@ void applyPlan(GameController g, Plan p) {
   for (var j = 0; j < p.launches.length; j += 2) {
     g.world.setDrop(p.launches[j], p.launches[j + 1]);
   }
+}
+
+/// 화면에 그려지는 룬·선의 상태 전부 (엔진 상태 + 균열 수 + 번쩍임 타이머). 시간에 따라 도는 맥동은 들어 있지 않다.
+String looks(GameController g) {
+  final w = g.world;
+  final b = StringBuffer('released=${w.released} got=${w.got} flying=${w.queue.length} fail=${w.failNode}/${w.failLine}\n');
+  for (var i = 0; i < g.level.nodes.length; i++) {
+    final v = g.vis[i];
+    b.writeln('rune $i ${w.typeOf(i).name} broken=${w.broken[i]} relayed=${w.relayed[i]} hp=${w.hp[i]} cracks=${cracksOf(w, i)} sh=${w.sh[i]} '
+        'shell=${w.shell[i]} drop=${w.drop[i]} spent=${w.spent[i]} '
+        'vis=${[v.flash, v.vflash, v.vring, v.wob, v.cursed, v.press, v.core, v.lit, v.relay]}');
+  }
+  for (var k = 0; k < g.level.lineCount; k++) {
+    final ev = g.lineVis[k];
+    b.writeln('line $k cut=${w.cut[k]} off=${w.off[k]} cursed=${w.cursed[k]} passedAt=${w.passedAt[k]} vis=${[ev.cutT, ev.vpulse, ev.purT, ev.linkT, ev.failT]}');
+  }
+  return b.toString();
+}
+
+/// 선 [k]의 가운데를 가로질러 긋는다 (끊기, 끊긴 자리면 되돌리기).
+void slashLine(GameController g, int k) {
+  final e = g.level.edges[k];
+  final m = (g.pos(e.a) + g.pos(e.b)) / 2;
+  final d = g.pos(e.b) - g.pos(e.a);
+  final n = Offset(-d.dy, d.dx) / d.distance * 12;
+  g.slash(m.dx - n.dx, m.dy - n.dy, m.dx + n.dx, m.dy + n.dy);
 }
 
 void main() {
@@ -127,6 +154,88 @@ void main() {
     }
     expect(g.store.isCleared(campaign[i]), true);
     expect(g.store.isPerfect(campaign[i]), false);
+    await tester.pump(const Duration(seconds: 1));
+  });
+
+  testWidgets('실패 복귀·되돌리기·다시 하기 뒤에는 모든 룬과 선이 해방 전 모습 그대로다 (상태별 밝기, v2-plan 13-4-1)', (tester) async {
+    final g = await controller(tester, {'v2.titleSeen': true});
+    void frames(int n) {
+      for (var k = 0; k < n; k++) {
+        g.advance(1 / 60);
+      }
+    }
+
+    void paint() => GamePainter(g).paint(Canvas(PictureRecorder()), const Size(390, 800));
+    // 해방한 뒤 힘이 선 [lines]개를 지나갈 때까지 (연쇄 한가운데)
+    void untilPassed(int lines) {
+      for (var k = 0; k < 600 && g.state == PlayState.play && g.world.passedAt.where((t) => t >= 0).length < lines; k++) {
+        g.advance(1 / 60);
+      }
+    }
+
+    void untilRearmed() {
+      for (var k = 0; k < 900 && (g.state != PlayState.play || g.released); k++) {
+        g.advance(1 / 60);
+      }
+      expect(g.state, PlayState.play);
+      expect(g.released, false);
+    }
+
+    // 고리 관문 도입 판 + 룬 종류마다 한 판 (통로, 고리, 굴절의 재봉인, 방패, 껍데기, 정화)
+    final picks = <String, bool Function(StageRef)>{
+      '고리 관문 도입': (s) => s.level.lesson == 'ring',
+      '고리 (I)': (s) => s.chapter.id == 1 && s.phase != Phase.intro && s.level.nodes.any((o) => o.isSeal && o.hp > 1),
+      '통로 (II)': (s) => s.phase == Phase.mix && s.level.nodes.any((o) => o.isConduit) && s.level.plan!.cuts.isNotEmpty,
+      '흐르는 선': (s) => s.phase == Phase.mix && s.level.edges.any((e) => e.directed),
+      '방패': (s) => s.phase == Phase.mix && s.level.nodes.any((o) => o.type == RuneType.shield),
+      '굴절': (s) => s.phase == Phase.mix && s.level.nodes.any((o) => o.type == RuneType.deflect),
+      '껍데기': (s) => s.phase == Phase.mix && s.level.nodes.any((o) => o.isWarden),
+      '정화': (s) => s.phase == Phase.mix && s.level.nodes.any((o) => o.isPurifier),
+    };
+    for (final e in picks.entries) {
+      final i = campaign.indexWhere(e.value);
+      expect(i, greaterThanOrEqualTo(0), reason: e.key);
+      g.start(i);
+      closeCards(g);
+      frames(30);
+      final fresh = looks(g);
+      expect(fresh.contains('broken=true'), false, reason: e.key);
+
+      // ① 준비 없이 해방 → 연쇄 중에는 모습이 달라지고(기원 소진·지나간 선) → 실패 → 준비 상태로 복귀하면 처음과 같다
+      holdRelease(g);
+      untilPassed(1);
+      expect(g.world.passedAt.any((t) => t >= 0), true, reason: '${e.key}: 지나간 선이 기록된다');
+      expect(looks(g), isNot(fresh), reason: e.key);
+      paint();
+      untilRearmed();
+      expect(looks(g), fresh, reason: '${e.key}: 실패 복귀');
+      paint();
+
+      // ② 풀이를 다 두고 해방 → 연쇄 한가운데에서 다시 하기 → 처음과 같다
+      applyPlan(g, g.level.plan ?? const Plan());
+      holdRelease(g);
+      untilPassed(2);
+      expect(looks(g), isNot(fresh), reason: e.key);
+      paint();
+      g.restart();
+      frames(1);
+      expect(looks(g), fresh, reason: '${e.key}: 다시 하기');
+
+      // ③ 선 하나만 끊고 해방 → 실패 복귀하면 끊어 둔 모습 그대로 → 끊은 자리를 다시 그어 되돌리면 처음과 같다
+      final plan = g.level.plan;
+      if (plan == null || plan.cuts.isEmpty || plan.cuts.length + plan.links.length + plan.shells.length + plan.launches.length < 2) continue;
+      slashLine(g, plan.cuts.first);
+      expect(g.world.cut[plan.cuts.first], true, reason: e.key);
+      frames(60);
+      final prepared = looks(g);
+      holdRelease(g);
+      untilPassed(1);
+      untilRearmed();
+      expect(looks(g), prepared, reason: '${e.key}: 실패 복귀(끊어 둔 선 유지)');
+      slashLine(g, plan.cuts.first);
+      frames(60);
+      expect(looks(g), fresh, reason: '${e.key}: 되돌리기');
+    }
     await tester.pump(const Duration(seconds: 1));
   });
 

@@ -8,8 +8,10 @@ import 'package:rune_seal/core/v2/level.dart';
 import 'package:rune_seal/game/game_controller.dart';
 import 'package:rune_seal/game/game_screen.dart';
 import 'package:rune_seal/game/particle_pool.dart';
+import 'package:rune_seal/game/rule_demo.dart';
 import 'package:rune_seal/levels/campaign.dart';
 import 'package:rune_seal/levels/daily.dart';
+import 'package:rune_seal/levels/mechanics.dart';
 import 'package:rune_seal/screens/title_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -128,6 +130,19 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
     });
   }
+
+  testWidgets('규칙 시연 카드: 규칙마다 준비 → 해방 → 연쇄 → 결과를 두 바퀴 돌려도 예외 없이 그려진다', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(560, 1100));
+    for (final id in mechanicInfo.keys) {
+      expect(demoOf(id), isNotNull, reason: id);
+    }
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(body: Wrap(children: [for (final id in mechanicInfo.keys) RuleDemo(id: id, accent: const Color(0xFFB5544A))])),
+    ));
+    await frames(tester, 600);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
 
   testWidgets('타이틀: 오늘의 봉인(작은 해)은 캠페인을 마친 뒤에만 보이고, 누르면 오늘의 첫 판이 열린다', (tester) async {
     await tester.binding.setSurfaceSize(const Size(390, 844));

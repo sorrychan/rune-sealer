@@ -2,6 +2,7 @@
 ///
 /// 규칙마다 도입 판(hand_levels, lesson) 하나를 골라 준비 동작 → 해방 → 연쇄 → 결과를 되풀이한다.
 /// 저주 시연은 끊기 판을 준비 없이 해방해 저주에 닿아 실패하는 모습을 보여 준다.
+/// 기원·봉인 룬·통로·핵·지나간 선은 보드와 같은 함수(rune_look)로 그려 상태 표현이 같다.
 library;
 
 import 'dart:math' as math;
@@ -13,7 +14,8 @@ import '../core/v2/level.dart';
 import '../core/v2/solver.dart';
 import '../core/v2/world.dart';
 import '../levels/v2/hand_levels.dart';
-import 'game_painter.dart' show gold, cyan, red, violet, ink, silver, mint, ash;
+import 'game_painter.dart' show gold, cyan, red, violet, silver, mint, ash;
+import 'rune_look.dart';
 
 /// 규칙 id → (도입 판의 lesson, 준비 동작을 보여 줄지).
 const _pick = <String, (String, bool)>{
@@ -49,7 +51,10 @@ final _planCache = <String, Plan?>{};
 
 class RuleDemo extends StatefulWidget {
   final String id;
-  const RuleDemo({super.key, required this.id});
+
+  /// 핵의 색 = 지금 판의 유물 강조색.
+  final Color accent;
+  const RuleDemo({super.key, required this.id, this.accent = gold});
 
   @override
   State<RuleDemo> createState() => _RuleDemoState();
@@ -163,7 +168,7 @@ class _RuleDemoState extends State<RuleDemo> with SingleTickerProviderStateMixin
     return SizedBox(
       width: 250,
       height: 150,
-      child: CustomPaint(painter: _DemoPainter(l, _world, _t, _clock, _stamp, _lineStamp, _prepped)),
+      child: CustomPaint(painter: _DemoPainter(l, _world, _t, _clock, _stamp, _lineStamp, _prepped, widget.accent)),
     );
   }
 }
@@ -176,7 +181,8 @@ class _DemoPainter extends CustomPainter {
   final double t, clock;
   final Map<int, double> stamp, lineStamp;
   final bool prepped;
-  _DemoPainter(this.level, this.w, this.t, this.clock, this.stamp, this.lineStamp, this.prepped);
+  final Color accent;
+  _DemoPainter(this.level, this.w, this.t, this.clock, this.stamp, this.lineStamp, this.prepped, this.accent);
 
   static const pad = 16.0, R = 8.0;
 
@@ -238,6 +244,14 @@ class _DemoPainter extends CustomPainter {
         c.drawLine(a + u * R, b - u * R, stroke);
         continue;
       }
+      if (w.passedAt[k] >= 0) {
+        // 힘이 지나간 선: 옅은 금빛 흔적
+        stroke
+          ..color = _a(gold, trailAlpha((clock - w.passedAt[k]) / _RuleDemoState.speed))
+          ..strokeWidth = 1.8;
+        c.drawLine(a + u * R, b - u * R, stroke);
+        continue;
+      }
       final linked = w.isSlot(k);
       stroke
         ..color = linked && since < 0.7 ? _a(cyan, 0.9) : _a(cyan, 0.4)
@@ -258,6 +272,7 @@ class _DemoPainter extends CustomPainter {
       final f = ((clock - q.start) / math.max(1e-6, q.t - q.start)).clamp(0.0, 1.0);
       final p = Offset.lerp(pos(s, q.from), pos(s, q.to), f)!;
       final col = q.violet ? violet : gold;
+      if (!q.violet) c.drawLine(pos(s, q.from), p, stroke..color = _a(gold, Look.lineFlow)..strokeWidth = 1.8);
       c.drawCircle(p, 5, fill..color = _a(col, 0.35));
       c.drawCircle(p, 2.5, fill..color = col);
     }
@@ -269,12 +284,17 @@ class _DemoPainter extends CustomPainter {
       final flash = math.max(0.0, 1 - since * 2.5);
       c.save();
       c.translate(p.dx, p.dy);
+      // 아틀라스가 없는 카드에서는 흐린 원으로 후광을 대신한다
+      void glow(double r, double a) => c.drawCircle(
+          Offset.zero,
+          r * 0.62,
+          Paint()
+            ..color = _a(gold, a * 0.7)
+            ..maskFilter = MaskFilter.blur(BlurStyle.normal, r * 0.3));
       switch (n.type) {
         case RuneType.source:
           final done = w.released;
-          c.drawCircle(Offset.zero, R * 1.1, fill..color = const Color(0xFF221A0A));
-          c.drawCircle(Offset.zero, R * 1.1, stroke..color = _a(gold, done ? 0.4 : 1)..strokeWidth = 1.8);
-          c.drawCircle(Offset.zero, R * 0.7, stroke..color = _a(gold, done ? 0.3 : 0.8)..strokeWidth = 1.2);
+          paintSource(c, R * 1.28, released: done, time: t, sw: 0.8, glow: glow);
           if (!done && t > 0.2) {
             // 누르고 있는 손가락 대신 차오르는 원호
             final k = ((t - 0.2) / (_RuleDemoState.releaseAt - 0.2)).clamp(0.0, 1.0);
@@ -282,33 +302,23 @@ class _DemoPainter extends CustomPainter {
                 stroke..color = _a(gold, 0.8)..strokeWidth = 2);
           }
         case RuneType.core:
-          c.drawCircle(Offset.zero, R * 0.9, fill..color = const Color(0xFF1B1626));
-          c.drawCircle(Offset.zero, R * 0.9, stroke..color = _a(ink, 0.6)..strokeWidth = 1.4);
-          final need = level.need;
-          for (var k = 0; k < need; k++) {
-            final a0 = -math.pi / 2 + k * math.pi * 2 / need + 0.12;
-            final sweep = math.pi * 2 / need - 0.24;
-            final on = k < w.got;
-            c.drawArc(Rect.fromCircle(center: Offset.zero, radius: R * 1.35), a0, sweep, false,
-                stroke..color = on ? gold : _a(ink, 0.35)..strokeWidth = 2.2);
-          }
+          paintCore(c, R * 1.25, accent: accent, need: level.need, got: w.got, time: t, sw: 0.7, glow: glow);
           if (w.failed && w.failNode < 0 && w.failLine < 0) {
             c.drawCircle(Offset.zero, R * 1.7, stroke..color = _a(red, 0.7)..strokeWidth = 1.5);
           }
         case RuneType.seal:
-          if (w.broken[i]) {
-            _dashedCircle(c, R * 0.7, 2, 4, stroke..color = _a(gold, 0.25 + flash * 0.6)..strokeWidth = 1.2);
-          } else {
-            c.drawCircle(Offset.zero, R * 0.7, fill..color = const Color(0xFF1D1608));
-            c.drawCircle(Offset.zero, R * 0.7, stroke..color = gold..strokeWidth = 1.6);
-            for (var k = 1; k < w.hp[i]; k++) {
-              _dashedCircle(c, R * (0.7 + k * 0.28), 3, 3, stroke..color = _a(gold, 0.7)..strokeWidth = 1.4);
-            }
-            if (flash > 0) c.drawCircle(Offset.zero, R * 0.7, stroke..color = _a(violet, flash)..strokeWidth = 2.5);
-          }
+          paintSeal(c, R * 1.15,
+              broken: w.broken[i],
+              hp: w.hp[i],
+              cracks: cracksOf(w, i),
+              seed: i,
+              lit: w.broken[i] ? (1 - since / Look.sealFlashSec).clamp(0.0, 1.0) : 0,
+              time: t,
+              sw: 0.8,
+              glow: glow);
+          if (!w.broken[i] && flash > 0) c.drawCircle(Offset.zero, R * 0.8, stroke..color = _a(violet, flash)..strokeWidth = 2.5);
         case RuneType.conduit:
-          c.drawCircle(Offset.zero, R * 0.32, stroke..color = _a(w.relayed[i] ? gold : ash, 0.9)..strokeWidth = 1.4);
-          c.drawCircle(Offset.zero, R * 0.1, fill..color = _a(ash, 0.9));
+          paintConduit(c, R * 1.07, lit: w.relayed[i] ? (1 - since / Look.conduitLitSec).clamp(0.0, 1.0) : 0, sw: 0.85, glow: glow);
         case RuneType.curse:
         case RuneType.shield:
           final hit = w.failed && w.failNode == i;

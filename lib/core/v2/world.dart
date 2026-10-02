@@ -101,6 +101,10 @@ class World {
   /// 실패 자리 (되감기 연출용). -1이면 없음.
   int failNode = -1, failLine = -1;
 
+  /// 화면용: 금색 힘이 이 선을 끝까지 지나 도착한 마지막 시각 (지나가지 않았으면 -1).
+  /// 규칙·솔버는 읽지 않는다(Python·C 포트에는 없다).
+  late final List<double> passedAt;
+
   World(this.level, [this.fx]) : baseLines = level.edges.length {
     final n = level.nodes;
     final lines = level.lineCount;
@@ -131,6 +135,7 @@ class World {
     purified = List<bool>.filled(n.length, false);
     drop = List<int>.filled(n.length, -1);
     spent = List<bool>.filled(n.length, false);
+    passedAt = List<double>.filled(lines, -1);
   }
 
   /// 준비 상태만 복사한 조용한(연출 없는) 세계. 해방 전에만 의미가 있다. 힌트·솔버가 "여기서부터" 풀 때 쓴다.
@@ -392,6 +397,7 @@ class World {
       if (m < 0) break;
       final ev = queue.removeAt(m);
       now = ev.t;
+      if (!ev.violet) passedAt[ev.line] = ev.t;
       if (cursed[ev.line]) {
         _fail(-1, ev.line); // 붉은 선에 닿은 힘
       } else {

@@ -18,19 +18,27 @@ import '../levels/campaign.dart';
 import '../levels/daily.dart';
 import '../levels/mechanics.dart';
 import 'particle_pool.dart';
+import 'rune_look.dart' show Look;
 import 'sfx.dart';
 
 enum PlayState { play, win, fail }
 
 class NodeVis {
   double flash = 0, vflash = 0, vring = 0, wob = 0, cursed = 0, press = 0, core = 0;
+
+  /// 봉인 룬이 깨진 순간 1 → 0 ([Look.sealFlashSec]), 통로가 전달한 순간 1 → 0 ([Look.conduitLitSec]).
+  double lit = 0, relay = 0;
   final int glyph;
   NodeVis(this.glyph);
+
+  void clear() => flash = vflash = vring = wob = cursed = press = core = lit = relay = 0;
 }
 
 class LineVis {
   double cutT = 0, vpulse = 0, purT = 0, linkT = 0, failT = 0;
   double cx = 0, cy = 0;
+
+  void clear() => cutT = vpulse = purT = linkT = failT = 0;
 }
 
 class GameController extends ChangeNotifier implements WorldFx {
@@ -275,8 +283,12 @@ class GameController extends ChangeNotifier implements WorldFx {
       }
       if (old.drop[i] >= 0) world.setDrop(i, old.drop[i]);
     }
+    // 연쇄가 남긴 번쩍임도 지운다: 새 World와 함께 모든 룬·선이 해방 전 모습으로 돌아온다
     for (final v in vis) {
-      v.core = 0;
+      v.clear();
+    }
+    for (final ev in lineVis) {
+      ev.clear();
     }
     _ringHit.clear();
     _resetGestures();
@@ -895,6 +907,7 @@ class GameController extends ChangeNotifier implements WorldFx {
   void onBreak(int i) {
     final n = level.nodes[i];
     vis[i].flash = 1;
+    vis[i].lit = 1;
     particles.emit(px(n.x), py(n.y), 20, GlowColor.gold, boardSize * 0.32, runeRadius * 0.32, 0.7);
     Sfx.chainBreak(chainStep, ringed: _ringHit.remove(i));
     chainStep++;
@@ -902,7 +915,7 @@ class GameController extends ChangeNotifier implements WorldFx {
 
   @override
   void onRelay(int i) {
-    vis[i].flash = 0.8;
+    vis[i].relay = 1;
     Sfx.play(SfxEvent.chainStep, step: chainStep, haptic: false);
     chainStep++;
   }
@@ -1033,6 +1046,8 @@ class GameController extends ChangeNotifier implements WorldFx {
       v.vring = math.max(0, v.vring - dt * 1.4);
       v.press = math.max(0, v.press - dt * 8);
       v.core = math.max(0, v.core - dt * 2);
+      v.lit = math.max(0, v.lit - dt / Look.sealFlashSec);
+      v.relay = math.max(0, v.relay - dt / Look.conduitLitSec);
     }
     if (orbDrag >= 0) orbShown += (orbSlot - orbShown) * (1 - math.exp(-dt / 0.025));
     for (final ev in lineVis) {
