@@ -4,14 +4,18 @@
 /// 부제와 "누르기" 안내는 처음 한 번만 보인다. 캠페인을 다 풀면 점 옆에 작은 해(오늘의 봉인)가 생긴다.
 library;
 
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../app/progress_store.dart';
 import '../app/routes.dart';
 import '../app/theme.dart';
 import '../game/game_controller.dart';
 import '../game/game_painter.dart' show gold, ink;
+import '../game/game_screen.dart';
 import '../levels/campaign.dart';
+import '../levels/daily.dart';
 import 'relic_select_screen.dart';
 import 'settings_screen.dart';
 import '../game/sfx.dart';
@@ -45,6 +49,12 @@ class _TitleScreenState extends State<TitleScreen> with SingleTickerProviderStat
     super.dispose();
   }
 
+  /// 오늘의 봉인을 다 풀었는가.
+  bool _dailyDone(ProgressStore store) {
+    final day = dailyDayOf(DateTime.now());
+    return store.dailyCleared(day) >= dailyRun(day).length;
+  }
+
   void _go() {
     Sfx.play(SfxEvent.ui);
     final store = widget.controller.store;
@@ -54,6 +64,11 @@ class _TitleScreenState extends State<TitleScreen> with SingleTickerProviderStat
     }
     final last = campaign[store.lastStage];
     Navigator.of(context).push(fadeRoute(RelicSelectScreen(controller: widget.controller, initialChapterId: last.chapter.id)));
+  }
+
+  void _daily() {
+    Sfx.play(SfxEvent.ui);
+    Navigator.of(context).push(fadeRoute(GameScreen(controller: widget.controller, daily: true)));
   }
 
   @override
@@ -107,7 +122,10 @@ class _TitleScreenState extends State<TitleScreen> with SingleTickerProviderStat
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   _DotButton(label: '유물 보러 가기', onTap: _go, child: AnimatedBuilder(animation: _pulse, builder: (context, _) => CustomPaint(painter: _PulseDotPainter(_pulse.value)))),
-                  // 오늘의 봉인(데일리)은 V2 생성기가 생기면 다시 연다 (store.campaignDone 뒤).
+                  if (store.dailyUnlocked) ...[
+                    const SizedBox(width: 12),
+                    _DotButton(label: '오늘의 봉인', onTap: _daily, child: CustomPaint(painter: _SunPainter(done: _dailyDone(store)))),
+                  ],
                 ],
               ),
               SizedBox(
@@ -169,7 +187,30 @@ class _PulseDotPainter extends CustomPainter {
   bool shouldRepaint(covariant _PulseDotPainter old) => old.t != t;
 }
 
-/// 작은 해: 오늘의 봉인.
+/// 작은 해: 오늘의 봉인. 오늘 치를 다 풀면 옅어진다.
+class _SunPainter extends CustomPainter {
+  final bool done;
+  const _SunPainter({required this.done});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final c = size.center(Offset.zero);
+    final p = Paint()
+      ..color = gold.withAlpha(done ? 80 : 210)
+      ..strokeWidth = 1.4
+      ..strokeCap = StrokeCap.round;
+    canvas.drawCircle(c, 3.2, p);
+    for (var k = 0; k < 8; k++) {
+      final a = k * math.pi / 4;
+      canvas.drawLine(c + Offset(math.cos(a), math.sin(a)) * 6, c + Offset(math.cos(a), math.sin(a)) * 9, p);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _SunPainter old) => old.done != done;
+}
+
+/// 타이틀 문양: 앱 아이콘과 같은 구도. 위 룬이 깨지며 선을 타고 아래 두 룬으로 힘이 퍼진다.
 class EmblemPainter extends CustomPainter {
   const EmblemPainter();
 

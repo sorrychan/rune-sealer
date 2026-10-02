@@ -107,4 +107,34 @@ void main() {
     final p = await SharedPreferences.getInstance();
     expect(p.getStringList('v2.seen'), ['release']);
   });
+
+  test('오늘의 봉인: 캠페인을 마치면 열리고, 그날 푼 판 수는 날이 바뀌면 0부터이며 다시 열어도 남는다', () async {
+    final s = await open({});
+    expect(s.dailyUnlocked, false);
+    for (final ch in chapters) {
+      s.devMarkCleared(ch.id, Face.front, unlockNeed(ch.id));
+    }
+    expect(s.dailyUnlocked, true);
+    expect(s.dailyCleared(274), 0);
+    s.markDailyCleared(274, 0);
+    s.markDailyCleared(274, 1);
+    s.markDailyCleared(274, 0); // 다시 풀어도 줄지 않는다
+    expect(s.dailyCleared(274), 2);
+    expect(s.dailyCleared(275), 0);
+    final again = ProgressStore();
+    await again.init();
+    expect(again.dailyCleared(274), 2);
+    again.markDailyCleared(275, 0);
+    expect(again.dailyCleared(274), 0);
+    expect(again.dailyCleared(275), 1);
+    await again.resetProgress();
+    expect(again.dailyCleared(275), 0);
+    expect((await SharedPreferences.getInstance()).getInt('v2.daily.cleared'), isNull);
+  });
+
+  test('개발자 옵션으로 모두 열면 오늘의 봉인도 열린다', () async {
+    final s = await open({});
+    s.setDevUnlockAll(true);
+    expect(s.dailyUnlocked, true);
+  });
 }

@@ -1,6 +1,6 @@
-"""out/v2relic*.json + hand2.py → Dart 데이터.
+"""out/v2relic*.json + out/v2daily.json + hand2.py → Dart 데이터.
    python3 emit_dart2.py ../../lib/levels/v2
-   → campaign_data.dart (구운 앞면), hand_levels.dart (1단계 손 판, 6단계에서 도입 판으로 다시 쓴다)"""
+   → campaign_data.dart (구운 앞면), daily_data.dart (오늘의 봉인), hand_levels.dart (1단계 손 판, 6단계에서 도입 판으로 다시 쓴다)"""
 import glob, json, os, sys
 from rs2 import solve
 from hand2 import HAND
@@ -39,6 +39,25 @@ def level(nodes, edges, slots, sources, core, need, cuts, links, shells, plan=No
         out.append(f'{indent}plan: Plan({", ".join(parts)}),')
     if lesson: out.append(f"{indent}lesson: '{lesson}',")
     return '\n'.join(out)
+
+
+def baked(r, index, indent='  '):
+    """구운 판 하나 → BakedStage(...) 리터럴."""
+    lv = level(r['nodes'], r['edges'], r['slots'], r['sources'], r['core'], r['need'], r['cuts'], r['links'], r['shells'],
+               (r['cutSet'], r['linkSet'], r['shellSet'], [v for p in r['launches'] for v in p]), indent=indent + '    ')
+    return f"""{indent}BakedStage(
+{indent}  chapterId: {r['relic']},
+{indent}  phase: {PHASE[r['tier']]},
+{indent}  index: {index},
+{indent}  score: {r['score']:.3f},
+{indent}  density: {r['dens']:.4f},
+{indent}  pattern: '{r['group']}',
+{indent}  nodeOrbit: {r['norb']},
+{indent}  lineOrbit: {r['eorb'] + r['sorb']},
+{indent}  level: Level(
+{lv}
+{indent}  ),
+{indent}),"""
 
 
 def campaign(path):
@@ -82,25 +101,30 @@ const bakedStages = <BakedStage>["""]
         idx = {}
         for r in json.load(open(f)):
             i = idx[r['tier']] = idx.get(r['tier'], -1) + 1
-            lv = level(r['nodes'], r['edges'], r['slots'], r['sources'], r['core'], r['need'], r['cuts'], r['links'], r['shells'],
-                       (r['cutSet'], r['linkSet'], r['shellSet'], [v for p in r['launches'] for v in p]), indent='      ')
-            out.append(f"""  BakedStage(
-    chapterId: {r['relic']},
-    phase: {PHASE[r['tier']]},
-    index: {i},
-    score: {r['score']:.3f},
-    density: {r['dens']:.4f},
-    pattern: '{r['group']}',
-    nodeOrbit: {r['norb']},
-    lineOrbit: {r['eorb'] + r['sorb']},
-    level: Level(
-{lv}
-    ),
-  ),""")
+            out.append(baked(r, i))
             count += 1
     out.append('];\n')
     open(os.path.join(path, 'campaign_data.dart'), 'w').write('\n'.join(out))
     return count
+
+
+def daily(path):
+    """오늘의 봉인: out/v2daily.json (daily2.py) → daily_data.dart. 하루치씩 묶는다."""
+    out = [HEADER + """import '../../core/v2/level.dart';
+import 'campaign_data.dart';
+
+/// 오늘의 봉인(데일리)에 쓰는 미리 구운 판. 하루치 = 세 판(점수 오름차순), 날짜 번호로 하루치를 고른다 (lib/levels/daily.dart).
+/// chapterId 는 그 판의 규칙 구성을 빌려 온 유물, index 는 하루 안 순서.
+const dailyDays = <List<BakedStage>>["""]
+    days = {}
+    for r in json.load(open('out/v2daily.json')): days.setdefault(r['day'], []).append(r)
+    for d in sorted(days):
+        out.append('  [')
+        out += [baked(r, r['step'], indent='    ') for r in sorted(days[d], key=lambda r: r['step'])]
+        out.append('  ],')
+    out.append('];\n')
+    open(os.path.join(path, 'daily_data.dart'), 'w').write('\n'.join(out))
+    return len(days), sum(len(v) for v in days.values())
 
 
 def hand(path):
@@ -139,3 +163,6 @@ if __name__ == '__main__':
     dst = sys.argv[1]
     os.makedirs(dst, exist_ok=True)
     print(f'campaign_data.dart: {campaign(dst)}판, hand_levels.dart: {hand(dst)}판')
+    if os.path.exists('out/v2daily.json'):
+        nd, nb = daily(dst)
+        print(f'daily_data.dart: {nd}일 {nb}판')

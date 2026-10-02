@@ -62,8 +62,21 @@ class StageRef {
   /// 구운 판의 난이도 점수·대칭 궤도 (도입 판은 null).
   final BakedStage? baked;
 
+  /// 오늘의 봉인(데일리)의 판인가. 캠페인 목록에 들어 있지 않고, 진행은 날짜별로 따로 기록한다 (levels/daily.dart).
+  final bool daily;
+
   StageRef._(this.chapter, this.face, this.stageIndex, this.phase, this.key, Level raw, this.baked)
-      : level = raw.placedAt(chapter.id, stageIndex, phase);
+      : level = raw.placedAt(chapter.id, stageIndex, phase),
+        daily = false;
+
+  /// 오늘의 봉인의 [stageIndex]번째 판. [chapter]는 그 판의 규칙 구성을 빌려 온 유물(색에만 쓴다).
+  StageRef.daily(this.chapter, this.stageIndex, BakedStage b)
+      : face = Face.front,
+        phase = b.phase,
+        key = 'daily-$stageIndex',
+        level = b.level.placedAt(chapter.id, stageIndex, b.phase),
+        baked = b,
+        daily = true;
 }
 
 /// 전체 캠페인을 순서대로 편 목록. 유물 안에서는 본편(도입 → 익히기 → 섞기)이 먼저, 심화 해독이 뒤에 온다.

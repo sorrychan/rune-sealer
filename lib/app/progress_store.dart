@@ -43,6 +43,9 @@ class ProgressStore extends ChangeNotifier {
   /// 마지막으로 플레이한 캠페인 판 (이어 하기용).
   int lastStage = 0;
 
+  /// 오늘의 봉인: 마지막으로 푼 날짜 번호(levels/daily.dart)와 그날 앞에서부터 푼 판 수.
+  int _dailyDay = -1, _dailyCleared = 0;
+
   Future<void> init() async {
     final p = _prefs = await SharedPreferences.getInstance();
     _cleared.addAll(p.getStringList('v2.cleared') ?? const []);
@@ -61,6 +64,8 @@ class ProgressStore extends ChangeNotifier {
     volume = (p.getDouble('volume') ?? 1.0).clamp(0.0, 1.0);
     devUnlockAll = p.getBool('devUnlockAll') ?? false;
     lastStage = (p.getInt('v2.lastStage') ?? 0).clamp(0, campaign.length - 1).toInt();
+    _dailyDay = p.getInt('v2.daily.day') ?? -1;
+    _dailyCleared = p.getInt('v2.daily.cleared') ?? 0;
 
     _applySettings();
   }
@@ -101,8 +106,8 @@ class ProgressStore extends ChangeNotifier {
   }
 
   // ── 실패와 시도 ──
-  /// 판에 주어지는 시도 수. 도입 판은 무제한(0).
-  static int attemptsMax(StageRef s) => s.phase == Phase.intro ? 0 : (s.phase == Phase.deep ? 4 : 3);
+  /// 판에 주어지는 시도 수. 도입 판과 오늘의 봉인은 무제한(0).
+  static int attemptsMax(StageRef s) => s.daily || s.phase == Phase.intro ? 0 : (s.phase == Phase.deep ? 4 : 3);
 
   int failsOf(StageRef s) => _fails[s.key] ?? 0;
 
@@ -234,8 +239,25 @@ class ProgressStore extends ChangeNotifier {
     return main.isEmpty ? chapterRange(chapterId, face).$1 : main.first;
   }
 
-  /// 마지막 유물까지 해금 기준만큼 풀었는가. (V2에는 아직 데일리가 없다.)
+  /// 마지막 유물까지 해금 기준만큼 풀었는가.
   bool get campaignDone => chapterUnlocked(chapters.last.id) && chapterOpened(chapters.last.id);
+
+  // ── 오늘의 봉인 ──
+  /// 오늘의 봉인은 캠페인을 마치면 타이틀에 열린다.
+  bool get dailyUnlocked => devUnlockAll || campaignDone;
+
+  /// [day]에 앞에서부터 푼 판 수. 날이 바뀌면 0부터다.
+  int dailyCleared(int day) => day == _dailyDay ? _dailyCleared : 0;
+
+  /// [day]의 [index]번째 판을 풀었다.
+  void markDailyCleared(int day, int index) {
+    if (day == _dailyDay && index < _dailyCleared) return;
+    _dailyDay = day;
+    _dailyCleared = index + 1;
+    _prefs?.setInt('v2.daily.day', day);
+    _prefs?.setInt('v2.daily.cleared', _dailyCleared);
+    notifyListeners();
+  }
 
   void setLastStage(int index) {
     if (index == lastStage || index >= campaign.length) return;
@@ -340,6 +362,8 @@ class ProgressStore extends ChangeNotifier {
     seenCards.clear();
     hintUses.clear();
     lastStage = 0;
+    _dailyDay = -1;
+    _dailyCleared = 0;
     final p = _prefs;
     if (p != null) {
       await p.remove('v2.cleared');
@@ -350,6 +374,8 @@ class ProgressStore extends ChangeNotifier {
       await p.remove('v2.seen');
       await p.remove('v2.hints');
       await p.remove('v2.lastStage');
+      await p.remove('v2.daily.day');
+      await p.remove('v2.daily.cleared');
     }
     notifyListeners();
   }

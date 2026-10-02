@@ -15,6 +15,7 @@ import '../core/v2/hint.dart';
 import '../core/v2/level.dart';
 import '../core/v2/world.dart';
 import '../levels/campaign.dart';
+import '../levels/daily.dart';
 import '../levels/mechanics.dart';
 import 'particle_pool.dart';
 import 'sfx.dart';
@@ -51,6 +52,7 @@ class GameController extends ChangeNotifier implements WorldFx {
   VoidCallback? onColdOpenEnd;
 
   /// 본편의 마지막 판 또는 심화 해독 한 판을 풀었다 → 그 유물의 회로(스테이지 선택)로.
+  /// 오늘의 봉인의 마지막 판을 풀었을 때도 부른다 → 타이틀로.
   void Function(int chapterId)? onChapterEnd;
 
   /// 시도를 다 써서 판이 닫혔다 → 회로로 돌아가며 안내.
@@ -170,7 +172,16 @@ class GameController extends ChangeNotifier implements WorldFx {
 
   bool get _coldOpenFirst => coldOpen && levelIdx == 0;
 
-  StageRef get stage => campaign[levelIdx];
+  /// 오늘의 봉인을 하는 중이면 그날의 판들, 아니면 null. 이때 [levelIdx]는 이 목록 안의 자리다.
+  List<StageRef>? _daily;
+  int _dailyDay = 0;
+
+  bool get isDaily => _daily != null;
+
+  /// 지금 하고 있는 목록: 캠페인 전체 또는 오늘의 봉인.
+  List<StageRef> get stages => _daily ?? campaign;
+
+  StageRef get stage => stages[levelIdx];
 
   // ── 설명 카드 ──
   final List<String> cardQueue = [];
@@ -183,6 +194,20 @@ class GameController extends ChangeNotifier implements WorldFx {
   /// 화면에서 판에 들어올 때 부른다.
   void start(int i, {bool coldOpen = false}) {
     this.coldOpen = coldOpen;
+    _daily = null;
+    _enter(i);
+  }
+
+  /// 오늘의 봉인에 들어간다: 오늘 아직 안 푼 첫 판부터 (다 풀었으면 처음부터 다시).
+  void startDaily({DateTime? now}) {
+    coldOpen = false;
+    _dailyDay = dailyDayOf(now ?? DateTime.now());
+    final run = _daily = dailyRun(_dailyDay);
+    final done = store.dailyCleared(_dailyDay);
+    _enter(done < run.length ? done : 0);
+  }
+
+  void _enter(int i) {
     _exited = false;
     _noExactHint = true;
     _failsHere = 0;
@@ -191,11 +216,12 @@ class GameController extends ChangeNotifier implements WorldFx {
   }
 
   void load(int i) {
-    levelIdx = i.clamp(0, campaign.length - 1).toInt();
-    store.setLastStage(levelIdx);
-    level = campaign[levelIdx].level;
+    levelIdx = i.clamp(0, stages.length - 1).toInt();
+    if (!isDaily) store.setLastStage(levelIdx);
+    level = stage.level;
     world = World(level, this);
-    Sfx.setTheme(relic: stage.chapter.id, erode: stage.face == Face.erode);
+    // 오늘의 봉인은 유물이 없는 판이다 (연쇄음은 파일의 음 그대로)
+    Sfx.setTheme(relic: isDaily ? 0 : stage.chapter.id, erode: stage.face == Face.erode);
     vis = List.generate(level.nodes.length, (k) => NodeVis(k % 4));
     lineVis = List.generate(level.lineCount, (_) => LineVis());
     cuts = maxCuts = level.cuts;
@@ -294,6 +320,18 @@ class GameController extends ChangeNotifier implements WorldFx {
     final st = stage;
     _noExactHint = true;
     _failsHere = 0;
+    if (isDaily) {
+      // 오늘의 봉인: 세 판을 이어서 풀고, 마지막 판 뒤에 타이틀로 돌아간다
+      store.markDailyCleared(_dailyDay, levelIdx);
+      final cb = onChapterEnd;
+      if (levelIdx + 1 < stages.length || cb == null) {
+        load((levelIdx + 1) % stages.length);
+      } else {
+        _exited = true;
+        cb(st.chapter.id);
+      }
+      return;
+    }
     store.markCleared(st, perfect: winPerfect);
     if (store.erodeRevealPending.isNotEmpty) {
       final cb = onErodeReveal;

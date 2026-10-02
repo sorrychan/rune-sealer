@@ -34,7 +34,10 @@ class GameScreen extends StatefulWidget {
 
   /// 첫 실행: 메뉴 없이 곧장 첫 판. '룬과 연쇄'를 끝내면 타이틀로 넘어간다.
   final bool coldOpen;
-  const GameScreen({super.key, required this.controller, this.startIndex = 0, this.coldOpen = false});
+
+  /// 오늘의 봉인: [startIndex] 대신 오늘 아직 안 푼 판부터 시작한다.
+  final bool daily;
+  const GameScreen({super.key, required this.controller, this.startIndex = 0, this.coldOpen = false, this.daily = false});
 
   @override
   State<GameScreen> createState() => _GameScreenState();
@@ -102,7 +105,11 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
       if (!mounted) return;
       Navigator.of(context).maybePop(routeErodeReveal);
     };
-    g.start(widget.startIndex, coldOpen: widget.coldOpen);
+    if (widget.daily) {
+      g.startDaily();
+    } else {
+      g.start(widget.startIndex, coldOpen: widget.coldOpen);
+    }
     _ticker = createTicker(_tick)..start();
   }
 

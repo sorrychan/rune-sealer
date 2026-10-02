@@ -9,6 +9,7 @@ import 'package:rune_seal/core/v2/solver.dart';
 import 'package:rune_seal/game/game_controller.dart';
 import 'package:rune_seal/game/particle_pool.dart';
 import 'package:rune_seal/levels/campaign.dart';
+import 'package:rune_seal/levels/daily.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 Future<GameController> controller(WidgetTester tester, Map<String, Object> saved) async {
@@ -253,5 +254,63 @@ void main() {
       g.advance(1 / 60);
     }
     expect(g.caption, isNull);
+  });
+
+  testWidgets('오늘의 봉인: 세 판을 이어서 풀면 타이틀로 돌아가고, 그날의 기록만 남는다 (시도 제한 없음)', (tester) async {
+    final g = await controller(tester, {'v2.titleSeen': true});
+    var ended = false;
+    g.onChapterEnd = (_) => ended = true;
+    final now = DateTime(2026, 10, 2, 9);
+    final day = dailyDayOf(now);
+    g.startDaily(now: now);
+    expect(g.isDaily, true);
+    expect(g.levelIdx, 0);
+    final n = g.stages.length;
+    // 첫 판에서 준비 없이 해방 → 실패해도 시도는 줄지 않는다
+    expect(g.attemptsMax, 0);
+    holdRelease(g);
+    for (var k = 0; k < 400 && g.state == PlayState.play; k++) {
+      g.advance(1 / 60);
+    }
+    expect(g.state, PlayState.fail);
+    expect(g.attemptsLeft, -1);
+    for (var k = 0; k < 120 && g.state == PlayState.fail; k++) {
+      g.advance(1 / 60);
+    }
+    for (var i = 0; i < n; i++) {
+      expect(g.levelIdx, i);
+      expect(g.stage.daily, true);
+      applyPlan(g, g.level.plan!);
+      holdRelease(g);
+      for (var k = 0; k < 900 && g.levelIdx == i && !ended; k++) {
+        g.advance(1 / 60);
+      }
+      expect(g.store.dailyCleared(day), i + 1);
+    }
+    expect(ended, true, reason: '마지막 판 뒤에 돌아간다');
+    expect(g.store.dailyCleared(day + 1), 0, reason: '다음 날은 처음부터');
+    expect(campaign.any(g.store.isCleared), false, reason: '캠페인 기록은 건드리지 않는다');
+    expect(g.store.lastStage, 0, reason: '이어 하기 자리도 그대로');
+    await tester.pump(const Duration(seconds: 1));
+  });
+
+  testWidgets('오늘의 봉인: 오늘 풀던 자리에서 이어 하고, 날이 바뀌면 첫 판부터, 캠페인으로 돌아오면 캠페인 판이다', (tester) async {
+    final now = DateTime(2026, 10, 2, 22);
+    final day = dailyDayOf(now);
+    final g = await controller(tester, {'v2.titleSeen': true, 'v2.daily.day': day, 'v2.daily.cleared': 1});
+    g.startDaily(now: now);
+    expect(g.levelIdx, 1);
+    final today = g.level;
+    g.startDaily(now: now.add(const Duration(hours: 3)));
+    expect(g.levelIdx, 0);
+    expect(identical(g.level, today), false);
+    g.store.markDailyCleared(day, 2);
+    g.startDaily(now: now);
+    expect(g.levelIdx, 0, reason: '다 푼 날은 처음부터 다시');
+    final i = campaign.indexWhere((s) => s.phase == Phase.learn);
+    g.start(i);
+    expect(g.isDaily, false);
+    expect(g.stage, same(campaign[i]));
+    expect(g.attemptsMax, 3);
   });
 }

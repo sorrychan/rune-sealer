@@ -9,6 +9,8 @@ import 'package:rune_seal/game/game_controller.dart';
 import 'package:rune_seal/game/game_screen.dart';
 import 'package:rune_seal/game/particle_pool.dart';
 import 'package:rune_seal/levels/campaign.dart';
+import 'package:rune_seal/levels/daily.dart';
+import 'package:rune_seal/screens/title_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 Future<void> frames(WidgetTester tester, int n) async {
@@ -126,4 +128,46 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
     });
   }
+
+  testWidgets('타이틀: 오늘의 봉인(작은 해)은 캠페인을 마친 뒤에만 보이고, 누르면 오늘의 첫 판이 열린다', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    SharedPreferences.setMockInitialValues({'v2.titleSeen': true});
+    final store = ProgressStore();
+    await tester.runAsync(store.init);
+    final atlas = (await tester.runAsync(GlowAtlas.build))!;
+    final g = GameController(atlas, store);
+    await tester.pumpWidget(MaterialApp(home: TitleScreen(controller: g)));
+    await frames(tester, 3);
+    expect(find.bySemanticsLabel('오늘의 봉인'), findsNothing);
+    for (final ch in chapters) {
+      store.devMarkCleared(ch.id, Face.front, unlockNeed(ch.id));
+    }
+    await frames(tester, 3);
+    expect(find.bySemanticsLabel('오늘의 봉인'), findsOneWidget);
+    await tester.tap(find.bySemanticsLabel('오늘의 봉인'));
+    await frames(tester, 30);
+    expect(find.byType(GameScreen), findsOneWidget);
+    expect(g.isDaily, true);
+    expect(g.levelIdx, 0);
+    expect(g.stage.daily, true);
+    expect(g.stages.length, dailyRun(dailyDayOf(DateTime.now())).length);
+    // 힌트 → 긋기 → 해방까지 그려 본다
+    await tester.tap(find.byIcon(Icons.lightbulb_outline_rounded));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
+    await frames(tester, 10);
+    final hold = await tester.startGesture(g.pos(g.level.sources.first));
+    for (var k = 0; k < 40; k++) {
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    await hold.up();
+    await frames(tester, 240);
+    expect(tester.takeException(), isNull);
+    // 나가면 타이틀로 돌아온다
+    await tester.tap(find.byIcon(Icons.arrow_back_rounded));
+    await frames(tester, 30);
+    expect(find.byType(TitleScreen), findsOneWidget);
+    expect(find.byType(GameScreen), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 1));
+  });
 }
