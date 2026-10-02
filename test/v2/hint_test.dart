@@ -1,4 +1,4 @@
-// V2 힌트: 저장된 풀이 따라가기, 벗어난 뒤 다시 풀기, 막힌 상태, 손 판(풀이 없음).
+// V2 힌트: 저장된 풀이 따라가기, 핵심 수 먼저, 벗어난 뒤 다시 풀기, 막힌 상태와 되돌릴 수, 손 판(풀이 없음).
 //   flutter test test/v2/hint_test.dart
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rune_seal/core/v2/hint.dart';
@@ -81,7 +81,9 @@ void main() {
     final w = World(s.level);
     final wrong = cutCandidates(w).firstWhere((k) => !s.level.plan!.cuts.contains(k) && !tryPrep(World(s.level)..cutEdge(k), const [], const [], const [], const []));
     w.cutEdge(wrong);
-    expect(findHint(query(w)).status, HintStatus.deadEnd);
+    final dead = findHint(query(w));
+    expect(dead.status, HintStatus.deadEnd);
+    expect(dead.undo, Move(MoveKind.cut, wrong)); // 그 선을 되돌리면 다시 풀린다
     // 잇기 판에서 풀이 밖 자리를 이어도 되돌리지 않는 한 다시 풀 수 있으면 수를 준다
     final t = bakedStages.firstWhere((s) => s.level.links >= 1 && s.level.slots.length > s.level.links);
     final w2 = World(t.level);
@@ -90,6 +92,66 @@ void main() {
     final r = findHint(query(w2));
     expect(r.fromPlan, false);
     expect(r.status, anyOf(HintStatus.move, HintStatus.deadEnd));
+  });
+
+  test('저주에 닿은 선 끊기·저주 껍데기는 풀이의 다른 수를 다 보여 준 뒤에 나온다', () {
+    bool danger(Level l, Move m) => switch (m.kind) {
+          MoveKind.cut => l.nodes[l.edges[m.index].a].isCurseLike || l.nodes[l.edges[m.index].b].isCurseLike,
+          MoveKind.shell => l.nodes[m.index].isCurseLike,
+          _ => false,
+        };
+    var mixed = 0;
+    for (final s in bakedStages) {
+      final l = s.level, p = l.plan!;
+      final moves = [
+        for (final k in p.cuts) Move(MoveKind.cut, k),
+        for (final j in p.links) Move(MoveKind.link, j),
+        for (final i in p.shells) Move(MoveKind.shell, i),
+        for (var j = 0; j < p.launches.length; j += 2) Move(MoveKind.launch, p.launches[j], p.launches[j + 1]),
+      ];
+      final keys = moves.where((m) => !danger(l, m)).length;
+      if (keys == 0 || keys == moves.length) continue;
+      mixed++;
+      final w = World(l);
+      for (var n = 0; n < moves.length; n++) {
+        final m = findHint(query(w)).move!;
+        expect(danger(l, m), n >= keys, reason: 'c${s.chapterId} ${s.phase.name} ${s.index} 힌트 ${n + 1}번째 $m');
+        apply(w, m);
+      }
+    }
+    expect(mixed, greaterThan(0));
+  });
+
+  test('막힌 상태에서 둘을 되돌려야 하면 하나씩 알려 준다', () {
+    // 끊기 예산 2를 풀이 밖의 선 둘에 다 쓴 상태: 하나만 되돌려서는 안 풀리는 쌍을 찾는다
+    for (final s in bakedStages.where((s) => s.level.cuts == 2 && s.level.links == 0 && s.level.shells == 0 && s.level.plan!.launches.isEmpty)) {
+      final cands = cutCandidates(World(s.level));
+      for (final a in cands) {
+        for (final b in cands.where((b) => b > a)) {
+          final w = World(s.level)
+            ..cutEdge(a)
+            ..cutEdge(b);
+          if (tryPrep(w, const [], const [], const [], const [])) continue;
+          final r = findHint(query(w));
+          expect(r.status, HintStatus.deadEnd);
+          expect(r.undo, isNotNull, reason: 'c${s.chapterId} ${s.phase.name} ${s.index} cuts $a,$b');
+          // 짚어 준 수를 되돌리고 힌트를 따라가면(더 되돌리라고 하면 되돌리며) 풀린다
+          for (var guard = 0; guard < 10 && !w.released; guard++) {
+            final h = findHint(query(w));
+            if (h.status == HintStatus.move) {
+              apply(w, h.move!);
+            } else {
+              expect(h.undo?.kind, MoveKind.cut);
+              expect(w.restoreEdge(h.undo!.index), true);
+            }
+          }
+          w.step(double.infinity);
+          expect(w.solved, true, reason: 'c${s.chapterId} ${s.phase.name} ${s.index} cuts $a,$b');
+        }
+      }
+      return;
+    }
+    fail('끊기 2짜리 판이 없다');
   });
 
   test('손 판(풀이 없음)은 솔버로 바로 힌트를 구하고, 따라가면 풀린다', () {

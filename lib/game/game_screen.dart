@@ -434,7 +434,7 @@ class _HintButton extends StatelessWidget {
   }
 }
 
-/// 힌트 결과 안내: 더 풀 수 없는 상태이거나, 계산을 끝내지 못했을 때.
+/// 힌트 결과 안내: 지금 준비로는 풀 수 없는 상태이거나(되돌릴 수는 보드에서 짚는다), 계산을 끝내지 못했을 때.
 class _HintNotice extends StatelessWidget {
   final GameController g;
   const _HintNotice({required this.g});
@@ -446,7 +446,7 @@ class _HintNotice extends StatelessWidget {
       builder: (context, _) {
         final n = g.hintNotice;
         final text = n == HintStatus.deadEnd
-            ? '이 상태로는 더 풀 수 없습니다. 다시 해 보세요.'
+            ? (g.hintUndo != null ? '이 상태로는 풀 수 없습니다. 표시한 수를 되돌려 보세요.' : '이 상태로는 풀 수 없습니다. 둔 수를 되돌려 보세요.')
             : (n == HintStatus.unknown ? '여기서부터의 풀이를 찾지 못했습니다. 다시 하면 힌트를 볼 수 있습니다.' : '');
         return IgnorePointer(
           child: AnimatedOpacity(

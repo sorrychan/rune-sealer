@@ -1,9 +1,10 @@
-"""오늘의 봉인(데일리) 굽기: python3 daily2.py [일수] → out/v2daily.json (기본 56일 = 168판, 10코어에서 15분 안팎)
+"""오늘의 봉인(데일리) 굽기: python3 daily2.py [일수] → out/v2daily.json (기본 56일 = 168판, 10코어에서 22분 안팎)
 
 하루 = 세 판. 캠페인을 마친 뒤에 열리므로 모든 유물의 규칙이 나온다. 판의 조건은 bake2 의 자리 조건을 그대로 빌린다:
   1겹 섞기 중반(자리 4~9, 두 동작) · 2겹 섞기 끝(자리 10~11, 두세 동작) · 3겹 심화(자리 0~5, 세 동작 이상).
 캠페인과 난수 갈래(salt)가 달라 같은 판이 나오지 않고, 구성 지문(bake2.signature)이 캠페인이나 풀 안의 판과 겹치는 후보는 버린다.
-날마다 세 겹이 서로 다른 유물의 규칙이 되게 돌려 가며 고르고(유물 = (3×날 + 2×겹) mod 7 + 1), 하루 안에서는 점수 오름차순으로 놓는다.
+날마다 세 겹이 서로 다른 유물의 규칙이 되게 돌려 가며 고르고(유물 = (3×날 + 2×겹) mod 7 + 1), 하루 안에서는 섞기 두 판을 점수 오름차순으로,
+심화 판을 늘 마지막에 놓는다(전부 점수로 정렬하면 심화 판이 가운데 오는 날이 생긴다 — 점수가 조금 낮아도 체감은 심화가 가장 어렵다).
 앱은 날짜 번호 mod 일수로 하루치를 고른다(lib/levels/daily.dart). 풀을 다시 구우면 날짜별 판이 바뀐다.
 """
 import glob, json, os, sys, time
@@ -34,6 +35,11 @@ def harvest(results, need, used):
     return out
 
 
+def day_order(c):
+    """하루 안의 순서: 섞기 판들을 점수 오름차순으로, 심화 판은 늘 마지막."""
+    return (c['tier'] == 'deep', c['score'])
+
+
 def assemble(pool, days):
     """pool[겹][유물] → 하루치 목록. 그 유물의 판이 떨어졌으면 그날 아직 안 쓴 유물 가운데 가장 많이 남은 쪽에서 가져온다."""
     relics = sorted(RELIC)
@@ -48,7 +54,7 @@ def assemble(pool, days):
                 r = max(rest, key=lambda x: len(pool[s][x]))
             seen.add(r)
             day.append(pool[s][r].pop(0))
-        day.sort(key=lambda c: c['score'])
+        day.sort(key=day_order)
         for k, c in enumerate(day): c.update(day=d, step=k, key=f'v2-daily-{d}-{k}')
         out.append(day)
     return out

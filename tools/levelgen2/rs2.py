@@ -365,19 +365,54 @@ def isolate_ok(level):
 
 
 def danger_only_ok(level):
-    """위험 제거만으로 풀리는가: 판의 예산 안에서 저주·방패 저주에 닿은 선만 끊고(껍데기는 저주에만 씌우고) 잇기·구슬 없이 풀리면 True.
-    저주는 힘을 내보내지 않으므로 저주선 끊기는 늘 공짜다 — 이게 되는 판은 힘의 흐름을 따질 필요가 없다."""
+    """위험 제거만으로 풀리는가: 판의 예산 안에서 저주·방패 저주에 닿은 선만 끊고(껍데기는 저주에만 씌우고) 구슬 없이 풀리면 True.
+    저주는 힘을 내보내지 않으므로 저주선 끊기는 늘 공짜다 — 이게 되는 판은 힘의 흐름을 따질 필요가 없다.
+    잇기는 예산 안의 모든 점선 조합을 같이 본다: "점선을 잇고 저주에 닿는 선만 끊기"도 같은 풀이다(잇기를 빼고 보면
+    굽기가 그런 판으로 몰린다). 잇기만으로 풀리는 판은 여기서 거르지 않는다(위험 제거 동작이 하나는 있어야 True)."""
     import itertools
     n = level.nodes
     dl = [k for k in cut_candidates(level) if n[level.edges[k].a].curse_like or n[level.edges[k].b].curse_like]
     cs = [i for i, o in enumerate(n) if o.curse_like]
-    for nc in range(0, min(level.cuts, len(dl)) + 1):
-        for c in itertools.combinations(dl, nc):
-            for ns in range(0, min(level.shells, len(cs)) + 1):
-                if nc + ns == 0: continue
-                for s in itertools.combinations(cs, ns):
-                    if ok(level, list(c), [], list(s)): return True
+    for nl in range(0, min(level.links, len(level.slots)) + 1):
+        for ls in itertools.combinations(range(len(level.slots)), nl):
+            for nc in range(0, min(level.cuts, len(dl)) + 1):
+                for c in itertools.combinations(dl, nc):
+                    for ns in range(0, min(level.shells, len(cs)) + 1):
+                        if nc + ns == 0: continue
+                        for s in itertools.combinations_with_replacement(cs, ns):
+                            if ok(level, list(c), list(ls), list(s)): return True
     return False
+
+
+def reachable(level):
+    """기원에서 금색 힘이 닿을 수 있는 룬의 집합: 점선을 전부 이었다고 보고, 힘을 내보내지 않는 룬(저주·방패 저주·핵·굴절)에서 멈춘다.
+    여기에 없는 특수 룬은 어떤 준비를 해도 힘이 닿지 않는 장식이다(핵 뒤·저주 뒤에 매달린 가지, 흐르는 선에 막힌 자리)."""
+    n = level.nodes
+    E = level.all_edges
+    src = level.sources[0]
+    seen = {src}
+    q = [src]
+    while q:
+        i = q.pop()
+        if i != src and (n[i].type in NON_EMIT or n[i].type == DEFLECT): continue
+        for e in E:
+            if not e.touches(i) or (e.directed and e.a != i): continue
+            to = e.other(i)
+            if to in seen or n[to].is_inert: continue
+            seen.add(to)
+            q.append(to)
+    return seen
+
+
+def solution_set(level, c, l, s):
+    """예산 크기(끊기 c·잇기 l·껍데기 s) 준비 조합 × 정화 선택 가운데 풀리는 것들의 번호 집합 (density 와 같은 순서)."""
+    out = set()
+    i = 0
+    for lo in launch_options(level):
+        for cs, ls, ss in _preps(level, c, l, s):
+            if ok(level, cs, ls, ss, lo): out.add(i)
+            i += 1
+    return out
 
 
 def isolate_budget_ok(level):

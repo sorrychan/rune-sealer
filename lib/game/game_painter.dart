@@ -649,6 +649,7 @@ class GamePainter extends CustomPainter {
 
   // ── 힌트 ──
   void _hint(Canvas c) {
+    _hintUndo(c);
     final v = g.hintView;
     if (v == null) return;
     final t = g.isTutorial ? g.idleT - GameController.hintDelay : g.idleT;
@@ -730,6 +731,31 @@ class GamePainter extends CustomPainter {
         final s0 = Offset(mid.dx - math.cos(an) * L, mid.dy - math.sin(an) * L);
         c.drawLine(s0, Offset(s0.dx + math.cos(an) * L * 2 * p, s0.dy + math.sin(an) * L * 2 * p),
             stroke..color = _a(const Color(0xFFBEE6F5), (1 - ph) * 0.6)..strokeWidth = 2);
+    }
+  }
+
+  /// 막힌 상태의 힌트: 되돌리면 다시 풀 수 있는 준비 동작을 금색 맥동으로 짚는다 (끊은 자리·이은 선·껍데기 쓴 룬·구슬을 내보낸 정화 룬).
+  void _hintUndo(Canvas c) {
+    final m = g.hintUndo;
+    if (m == null || !g.preparing) return;
+    final R = g.runeRadius;
+    final w = g.world;
+    final a = 0.45 + 0.35 * math.sin(g.idleT * 4);
+    final stroke = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round
+      ..color = _a(gold, a);
+    switch (m.kind) {
+      case MoveKind.cut:
+      case MoveKind.link:
+        final k = m.kind == MoveKind.cut ? m.index : w.baseLines + m.index;
+        final p0 = g.pos(w.lineA[k]), p1 = g.pos(w.lineB[k]);
+        c.drawLine(Offset.lerp(p0, p1, 0.3)!, Offset.lerp(p0, p1, 0.7)!, stroke..strokeWidth = 6);
+        c.drawCircle((p0 + p1) / 2, R * 0.7, stroke..strokeWidth = 1.6);
+      case MoveKind.shell:
+      case MoveKind.launch:
+      case MoveKind.release:
+        c.drawCircle(g.pos(m.index), R * 1.3, stroke..strokeWidth = 2.4);
     }
   }
 

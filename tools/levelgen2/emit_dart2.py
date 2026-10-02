@@ -113,7 +113,7 @@ def daily(path):
     out = [HEADER + """import '../../core/v2/level.dart';
 import 'campaign_data.dart';
 
-/// 오늘의 봉인(데일리)에 쓰는 미리 구운 판. 하루치 = 세 판(점수 오름차순), 날짜 번호로 하루치를 고른다 (lib/levels/daily.dart).
+/// 오늘의 봉인(데일리)에 쓰는 미리 구운 판. 하루치 = 세 판(섞기 둘을 점수 오름차순으로, 심화는 마지막), 날짜 번호로 하루치를 고른다 (lib/levels/daily.dart).
 /// chapterId 는 그 판의 규칙 구성을 빌려 온 유물, index 는 하루 안 순서.
 const dailyDays = <List<BakedStage>>["""]
     days = {}

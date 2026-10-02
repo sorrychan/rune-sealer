@@ -1,10 +1,11 @@
-// V2 구운 판 검증: 풀이 재생, Dart 솔버와의 일치, 난이도 곡선, 개념 순서.
+// V2 구운 판 검증: 풀이 재생, Dart 솔버와의 일치, 난이도 곡선, 개념 순서, 장식 룬 없음.
 //   flutter test test/v2/campaign_test.dart
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rune_seal/core/v2/level.dart';
 import 'package:rune_seal/core/v2/solver.dart';
 import 'package:rune_seal/core/v2/world.dart';
 import 'package:rune_seal/levels/v2/campaign_data.dart';
+import 'package:rune_seal/levels/v2/daily_data.dart';
 
 /// 개념 → 처음 가르치는 유물 (docs/rune_seal-v2-plan.md 13-3 개정).
 Set<String> concepts(Level l) => {
@@ -27,6 +28,26 @@ const taught = {'curse': 1, 'ring': 1, 'link': 2, 'conduit': 2, 'dir': 3, 'shiel
 double avg(List<double> v) => v.reduce((a, b) => a + b) / v.length;
 
 String keyOf(BakedStage s) => 'c${s.chapterId}-${s.phase.name}-${s.index}';
+
+/// 기원에서 금색 힘이 닿을 수 있는 룬 (rs2.reachable 과 같다): 점선을 전부 이었다고 보고, 힘을 내보내지 않는 룬과 굴절 룬에서 멈춘다.
+Set<int> reachable(Level l) {
+  final lines = [for (final e in l.edges) (e.a, e.b, e.directed), for (final s in l.slots) (s.a, s.b, false)];
+  final src = l.sources.first;
+  final seen = {src};
+  final q = [src];
+  while (q.isNotEmpty) {
+    final i = q.removeLast();
+    if (i != src && (l.nodes[i].isNonEmitting || l.nodes[i].type == RuneType.deflect)) continue;
+    for (final (a, b, directed) in lines) {
+      if (a != i && b != i) continue;
+      if (directed && a != i) continue;
+      final to = a == i ? b : a;
+      if (l.nodes[to].isInert || !seen.add(to)) continue;
+      q.add(to);
+    }
+  }
+  return seen;
+}
 
 World play(Level l, Plan p) {
   final w = World(l);
@@ -93,6 +114,18 @@ void main() {
     for (final s in bakedStages) {
       for (final c in concepts(s.level)) {
         expect(taught[c]! <= s.chapterId, true, reason: '${keyOf(s)} $c');
+      }
+    }
+  });
+
+  test('힘이 닿을 수 없는 자리에 저주·방패 저주·굴절·통로·고리가 없다 (캠페인·오늘의 봉인)', () {
+    for (final s in [...bakedStages, for (final d in dailyDays) ...d]) {
+      final l = s.level, r = reachable(l);
+      for (var i = 0; i < l.nodes.length; i++) {
+        final o = l.nodes[i];
+        if (r.contains(i)) continue;
+        expect(o.isCurseLike || o.type == RuneType.deflect || o.isConduit || (o.isSeal && o.hp > 1), false,
+            reason: '${s.phase == Phase.deep ? 'deep' : s.phase.name} c${s.chapterId} #${s.index} n$i ${o.type.name}');
       }
     }
   });

@@ -1,6 +1,6 @@
 /// 게임 상태와 입력 (V2: 끌어서 준비하고, 길게 눌러 해방한다). 렌더링(GamePainter)과 위젯(GameScreen)은 이 클래스만 본다.
 ///
-/// 한 판은 준비 → 해방 → 판정. 준비 동작(끊기·잇기·껍데기·정화 구슬)은 예산 안에서 두고, 끊기 말고는 해방 전에 되돌릴 수 있다.
+/// 한 판은 준비 → 해방 → 판정. 준비 동작(끊기·잇기·껍데기·정화 구슬)은 예산 안에서 두고, 모두 해방 전에 되돌릴 수 있다.
 /// 기원 룬을 [GameController.holdSeconds] 동안 누르고 있으면 해방된다. 실패하면 준비해 둔 상태로 돌아가 다시 해방할 수 있다
 /// (시도 = 해방 횟수). 시뮬레이션은 고정 타임스텝(1/60초), 렌더는 Ticker마다 한 번. 규칙 판정은 전부 World(core/v2)에 있다.
 library;
@@ -152,6 +152,9 @@ class GameController extends ChangeNotifier implements WorldFx {
   bool hintBusy = false;
   HintStatus? hintNotice;
   double _hintNoticeT = 0;
+
+  /// 막힌 상태에서 힌트를 눌렀을 때: 되돌리면 다시 풀 수 있는 준비 동작 (보드에서 짚어 준다). 수를 두면 지운다.
+  Move? hintUndo;
   int _hintToken = 0;
   Move? _guide; // 도입 판의 길잡이 (준비 상태가 바뀌면 다시 구한다)
   bool _guideStale = true;
@@ -752,6 +755,7 @@ class GameController extends ChangeNotifier implements WorldFx {
   void _clearHint() {
     hintLevel = 0;
     hintMove = null;
+    hintUndo = null;
     _hintToken++; // 계산 중이던 힌트는 버린다
     hintBusy = false;
     _guideStale = true;
@@ -795,6 +799,7 @@ class GameController extends ChangeNotifier implements WorldFx {
       Sfx.play(SfxEvent.hint);
     } else {
       hintNotice = result.status;
+      hintUndo = result.undo;
       _hintNoticeT = 4;
       Sfx.play(SfxEvent.denied);
     }

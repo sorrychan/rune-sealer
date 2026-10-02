@@ -40,16 +40,15 @@ void main() {
   final all = [for (final d in dailyDays) ...d];
   String keyOf(BakedStage s) => 'day ${dailyDays.indexWhere((d) => d.contains(s))} #${s.index}';
 
-  test('풀은 4주 이상이고, 하루는 세 판: 서로 다른 유물의 규칙, 점수 오름차순, 섞기 둘 + 심화 하나', () {
+  test('풀은 4주 이상이고, 하루는 세 판: 서로 다른 유물의 규칙, 섞기 둘(점수 오름차순) 뒤에 심화 하나', () {
     expect(dailyDays.length, greaterThanOrEqualTo(28));
     for (var d = 0; d < dailyDays.length; d++) {
       final day = dailyDays[d];
       expect(day.length, 3, reason: 'day $d');
       expect([for (final s in day) s.index], [0, 1, 2], reason: 'day $d');
       expect({for (final s in day) s.chapterId}.length, 3, reason: 'day $d 유물');
-      expect(day[0].score <= day[1].score && day[1].score <= day[2].score, true, reason: 'day $d 점수');
-      expect(day.where((s) => s.phase == Phase.deep).length, 1, reason: 'day $d');
-      expect(day.where((s) => s.phase == Phase.mix).length, 2, reason: 'day $d');
+      expect([for (final s in day) s.phase], [Phase.mix, Phase.mix, Phase.deep], reason: 'day $d 순서');
+      expect(day[0].score <= day[1].score, true, reason: 'day $d 점수');
     }
   });
 

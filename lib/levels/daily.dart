@@ -10,7 +10,7 @@ import 'v2/daily_data.dart';
 /// 날짜 번호: 2026-01-01 = 0. 시각과 시간대는 보지 않고 달력 날짜만 본다.
 int dailyDayOf(DateTime t) => DateTime.utc(t.year, t.month, t.day).difference(DateTime.utc(2026)).inDays;
 
-/// [day]의 판들 (쉬운 것부터).
+/// [day]의 판들 (섞기 두 판을 쉬운 것부터, 심화는 마지막).
 List<StageRef> dailyRun(int day) {
   final set = dailyDays[day % dailyDays.length];
   return [

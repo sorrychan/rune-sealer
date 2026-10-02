@@ -1,12 +1,16 @@
 // 게임 컨트롤러 흐름 (V2): 길게 눌러 해방 → 판정 → 다음 판 / 실패하면 준비 상태로 돌아감 / 콜드 오픈.
 //   flutter test test/game_flow_test.dart
 
+import 'dart:ui' show PictureRecorder;
+
+import 'package:flutter/widgets.dart' show Canvas, Size;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rune_seal/app/progress_store.dart';
 import 'package:rune_seal/core/v2/hint.dart';
 import 'package:rune_seal/core/v2/level.dart';
 import 'package:rune_seal/core/v2/solver.dart';
 import 'package:rune_seal/game/game_controller.dart';
+import 'package:rune_seal/game/game_painter.dart';
 import 'package:rune_seal/game/particle_pool.dart';
 import 'package:rune_seal/levels/campaign.dart';
 import 'package:rune_seal/levels/daily.dart';
@@ -176,6 +180,33 @@ void main() {
     g.endRuneDrag(a.dx, a.dy);
     expect(g.world.off[g.world.baseLines + j], true);
     expect(g.links, g.maxLinks);
+  });
+
+  testWidgets('막힌 상태에서 힌트를 누르면 되돌릴 수를 짚어 주고, 되돌리면 다시 풀이의 수를 준다', (tester) async {
+    final g = await controller(tester, {'v2.titleSeen': true});
+    final i = campaign.indexWhere(
+        (s) => s.phase == Phase.learn && s.level.cuts == 1 && s.level.links == 0 && s.level.shells == 0 && s.level.plan!.launches.isEmpty && !s.level.isTutorial);
+    g.start(i);
+    closeCards(g);
+    // 끊기 예산 1을 풀리지 않는 선에 써 버린다
+    final wrong = cutCandidates(g.world).firstWhere((k) => !tryPrep(g.world.copyQuiet()..cutEdge(k), const [], const [], const [], const []));
+    final e = g.level.edges[wrong];
+    final m = (g.pos(e.a) + g.pos(e.b)) / 2;
+    final d = g.pos(e.b) - g.pos(e.a);
+    final n = Offset(-d.dy, d.dx) / d.distance * 20;
+    g.slash(m.dx - n.dx, m.dy - n.dy, m.dx + n.dx, m.dy + n.dy);
+    expect(g.world.cut[wrong], true);
+    await tester.runAsync(g.requestHint);
+    expect(g.hintNotice, HintStatus.deadEnd);
+    expect(g.hintUndo, Move(MoveKind.cut, wrong));
+    expect(g.hintMove, isNull);
+    GamePainter(g).paint(Canvas(PictureRecorder()), const Size(390, 800)); // 되돌릴 수 표시가 예외 없이 그려진다
+    // 짚어 준 자리를 다시 그어 되돌리면 표시가 사라지고, 힌트는 다시 풀이의 수를 준다
+    g.slash(m.dx - n.dx, m.dy - n.dy, m.dx + n.dx, m.dy + n.dy);
+    expect(g.world.cut[wrong], false);
+    expect(g.hintUndo, isNull);
+    await tester.runAsync(g.requestHint);
+    expect(g.hintMove, Move(MoveKind.cut, g.level.plan!.cuts.first));
   });
 
   testWidgets('콜드 오픈: 첫 판은 설명 카드 없이 길잡이가 해방을 가리키고, 첫 세 판을 풀면 타이틀로', (tester) async {

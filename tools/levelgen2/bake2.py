@@ -2,8 +2,10 @@
 
 문양(대칭군 궤도) → 핵 = 중심, 기원 = 대칭 밖 1개, 점선 자리 = 선 궤도 단위 → 규칙 입히기 → need마다 C 솔버로 최소 해·밀도.
 조건: 무준비·최단경로로 안 풀림, need ≥ 2, 이동 수 범위, 밀도 상한, 개념 관련성(그 유물의 규칙을 무시하면 틀린다),
-익히기 4판째부터는 위험 제거만으로(저주선만 끊기·저주에만 껍데기) 안 풀림(danger_only_ok — 저주는 힘을 안 내보내니 저주선 끊기는 공짜라,
-이게 되는 판은 흐름을 따질 필요가 없다), 익히기 후반부터는 예산 안 여러 경로 해법도 금지. 자리마다 후보를 모아 유물 안에서 겹치지 않게 고른다.
+익히기 4판째부터는 위험 제거만으로(저주선만 끊기·저주에만 껍데기, 점선은 어떻게 잇든) 안 풀림(danger_only_ok — 저주는 힘을 안 내보내니
+저주선 끊기는 공짜라, 이게 되는 판은 흐름을 따질 필요가 없다), 익히기 후반부터는 예산 안 여러 경로 해법도 금지.
+장식 금지: 기원에서 힘이 닿을 수 없는 특수 룬이 있는 판은 버리고(decorate), 풀이 집합에 영향이 없는 고리는 1겹으로 벗긴다(strip_rings).
+자리마다 후보를 모아 유물 안에서 겹치지 않게 고른다.
 난이도 점수 = 준비 동작 수 + 0.8×(−log2 동작당 밀도) + 0.06×룬 수 + 0.08×선 수 + 0.3×고리 수 + 0.5×특수 룬 수.
 (동작당 밀도 = 밀도^(1/동작 수). 동작이 늘면 조합 밀도는 저절로 곱으로 떨어지므로, 동작 수를 두 번 세지 않게 한 동작 기준으로 본다.)
 본편(익히기 8 + 섞기 12)은 한 줄(20자리)로 보고 자리마다 룬 수·선 수·고리 수·동작 수·밀도 하한을 서서히 올린다(ramp).
@@ -21,7 +23,8 @@
 import json, math, os, random, sys, time
 from multiprocessing import Pool
 from rs2 import (Node, Edge, Level, SEAL, SOURCE, CORE, CONDUIT, CURSE, SHIELD, DEFLECT, WARDEN, PURIFIER,
-                 noprep_ok, shortest_ok, paths_ok, isolate_ok, isolate_budget_ok, danger_only_ok, ok, timing_margin, _preps, launch_options)
+                 noprep_ok, shortest_ok, paths_ok, isolate_ok, isolate_budget_ok, danger_only_ok, ok, timing_margin, _preps, launch_options,
+                 reachable, solution_set)
 from patterns2 import build
 from csolve2 import csolve
 
@@ -48,7 +51,7 @@ EXTRA_ADD = {2: 1, 5: 2, 6: 3, 7: 1}
 def ramp(relic, tier, slot):
     """자리마다의 상한: n=(룬 수 하한, 상한), extra=선 수 − 룬 수 상한, rings=고리 상한, moves=동작 수 범위, dens_lo=밀도 하한, target=목표 점수.
     본편 20자리를 한 줄로 본다: 룬 8→12, 선은 룬+1→룬+5, 고리 0→1→2, 동작 1(익히기) → 2(섞기 앞 10판) → 2~3(섞기 끝 2판).
-    두 동작이 처음 나오는 자리(섞기 0~3)는 동작당 밀도 하한(0.18 ≈ 두 동작 밀도 0.03)을 둬 고를 여지가 있는 판만 받는다."""
+    두 동작이 처음 나오는 자리(섞기 0~3)는 동작당 밀도 하한(0.18 ≈ 두 동작 밀도 0.03)을 둬 고를 여지가 있는 판만 받는다(상한도 0.17로 조금 넓다)."""
     add = MV_ADD.get(relic, 0)
     xadd = EXTRA_ADD.get(relic, 0)
     if tier == 'deep':
@@ -67,8 +70,12 @@ def ramp(relic, tier, slot):
     if k < 12: lo = max(0, lo - MV_SUB.get(relic, 0))
     if relic == 6 and k < 4: moves, lo = (1, 1), 1  # VI 익히기 앞 4판: 껍데기만으로 푸는 판 (config 가 끊기 예산을 0으로)
     if relic == 5: dlo = 0  # 굴절 판은 풀이가 원래 빡빡하다(동작당 밀도 0.17 안팎)
-    return dict(n=(nhi - 2, nhi), extra=extra + xadd, rings=rings, moves=(lo, moves[1] + add), dens_lo=dlo, danger=k >= 3,
-                target=target + OFFSET[relic] + add)
+    out = dict(n=(nhi - 2, nhi), extra=extra + xadd, rings=rings, moves=(lo, moves[1] + add), dens_lo=dlo, danger=k >= 3,
+               target=target + OFFSET[relic] + add)
+    # 두 동작이 처음 나오는 자리(섞기 0~3)는 밀도 상한을 1/6까지 받는다("점선 넷 가운데 둘 잇기").
+    # 0.16이면 위험 제거 금지 뒤 IV 의 이 자리에 남는 판이 없다. 뒤 자리까지 풀면 그 판이 후보 40개를 먼저 채워 길목 끊기 판을 밀어낸다.
+    if 8 <= k < 12: out['dens'] = 0.17
+    return out
 # 유물마다 뒤로 갈수록 조금씩 어렵게 (새 유물의 익히기 첫 판은 앞 유물 섞기 끝보다 쉽다)
 OFFSET = {1: -0.8, 2: -0.4, 3: 0.0, 4: 0.2, 5: 0.4, 6: 0.5, 7: 0.7}
 
@@ -220,6 +227,13 @@ def decorate(rng, pat, cfg):
         edges.append(Edge(a, b, directed=on, cursed=idx in cursed))
     if cfg.get('rel') and 'dir' in cfg['rel'] and not any(e.directed for e in edges): return None
     lv = Level(nodes, edges, [(a, b) for a, b, _ in slots_raw], [src], 0, 2)
+    # 기원에서 힘이 닿을 수 없는 자리의 특수 룬은 장식일 뿐이다: 저주·방패 저주·굴절이면 판을 버리고, 통로·고리는 보통 봉인 룬으로 돌린다
+    reach = reachable(lv)
+    for i, o in enumerate(nodes):
+        if i in reach: continue
+        if o.type in (CURSE, SHIELD, DEFLECT): return None
+        if o.type == CONDUIT: o.type = SEAL
+        o.hp = 1
     lv.eorb = [o for _, _, o in edges_raw]
     lv.sorb = [o for _, _, o in slots_raw]
     lv.norb = norb
@@ -259,6 +273,10 @@ def relevant(lv, r, kind, caps):
     return not ok(lv, rv['cuts'], rv['links'], rv['shells'], [tuple(x) for x in rv['launches']])
 
 
+# 자리마다 문양을 만들어 보는 횟수 상한. 장식 금지·위험 제거 금지로 버려지는 문양이 많아(III·IV 섞기는 1만 번대에서야 통과 판이 나온다)
+# 넉넉히 두고, 실제로는 자리별 시간 제한(TIER 의 time)과 후보 40개에서 멈춘다.
+ATTEMPTS = 100000
+
 TIMING_GAP = 0.08  # 순서가 결과를 바꾸는 두 도착 사이의 최소 시간 차 (가장 짧은 선의 절반 가까이, 화면에서 약 73ms)
 
 
@@ -272,6 +290,28 @@ def timing_fair(lv, r):
         for cs, ls, ss in _preps(lv, len(r['cuts']), len(r['links']), len(r['shells'])):
             if timing_margin(lv, cs, ls, ss, lo) < TIMING_GAP: return False
     return True
+
+
+def strip_rings(lv, r, caps):
+    """풀이에 영향이 없는 고리를 1겹으로 돌린다: 하나씩 벗겨 보고 예산 크기 조합의 풀이 집합이 그대로면 벗긴 채로 둔다.
+    (잎에 달린 고리, 어차피 한 번만 맞는 고리 — 읽을 거리처럼 보이지만 아무것도 바꾸지 않는다.) 벗긴 뒤 최소 해가 달라지면 되돌린다.
+    반환: 벗긴 룬 번호 목록."""
+    rings = [i for i, o in enumerate(lv.nodes) if o.type == SEAL and o.hp > 1]
+    if not rings: return []
+    size = (len(r['cuts']), len(r['links']), len(r['shells']))
+    base = solution_set(lv, *size)
+    done = []
+    for i in rings:
+        hp = lv.nodes[i].hp
+        lv.nodes[i].hp = 1
+        if solution_set(lv, *size) == base: done.append(i)
+        else: lv.nodes[i].hp = hp
+    if done:
+        r2 = csolve(lv, *caps, budget=3_000_000, timeout=30)
+        if not r2 or any(r2[k] != r[k] for k in ('cuts', 'links', 'shells', 'launches', 'good', 'total')):
+            for i in done: lv.nodes[i].hp = 2
+            return []
+    return done
 
 
 def specials(lv):
@@ -292,6 +332,22 @@ def region(r):
     if r['tier'] == 'learn': return 0
     if r['tier'] == 'mix': return 1 if r['slot'] < 10 else 2
     return 3
+
+
+def order_tier(levels):
+    """한 구간의 판 순서: 묶음(region) 안에서 점수 오름차순. 다만 점수가 거의 같은데(0.6 이내) 큰 판이 작은 판 앞에 끼면
+    (선 수가 4 넘게 줄면) 둘을 바꾼다 — 점수 0.02 차이로 선 18개짜리가 13개짜리 앞에 오는 일을 막는다. 심화는 점수순 그대로."""
+    out = sorted(levels, key=lambda r: (region(r), r['score']))
+    lines = lambda r: len(r['edges']) + len(r['slots'])
+    for _ in range(len(out)):
+        moved = False
+        for i in range(len(out) - 1):
+            a, b = out[i], out[i + 1]
+            if a['tier'] != 'deep' and region(a) == region(b) and lines(a) - lines(b) > 4 and b['score'] - a['score'] < 0.6:
+                out[i], out[i + 1] = b, a
+                moved = True
+        if not moved: break
+    return out
 
 
 def metrics(lv):
@@ -329,7 +385,7 @@ def make_one(args):
     t0 = time.time()
     cands = []
     stats = dict(patterns=0, solved=0, noprep=0, shortest=0, paths=0, pathsBudget=0, isolate=0, isolateBudget=0, dangerOnly=0, irrelevant=0, passed=0)
-    for attempt in range(20000):
+    for attempt in range(ATTEMPTS):
         if time.time() - t0 > (cfg['time'] if cands else cfg['time'] * 3): break
         g, n = cfg['groups'][(slot + attempt) % len(cfg['groups'])]
         pat = build(rng, g, n, lo, hi, dmin=cfg.get('dmin', .2), rmax=cfg.get('rmax', .4))
@@ -378,9 +434,20 @@ def make_one(args):
                 stats['timing'] = stats.get('timing', 0) + 1
                 continue
             if not replay_ok(lv, r): print('REPLAY MISMATCH', relic, tier, slot, flush=True); continue
+            # 풀이에 영향 없는 고리는 벗긴다. 풀이 집합은 그대로지만 더 작은 준비 조합의 결과는 달라질 수 있어 단순 전략을 다시 본다.
+            stripped = strip_rings(lv, r, caps)
+            if stripped:
+                m2 = metrics(lv)
+                if m2['noprep'] or m2['shortest'] or ((late or tier != 'learn') and (m2['isolateBudget'] or m2['pathsBudget'])) or (cfg['danger'] and m2['dangerOnly']):
+                    for i in stripped: lv.nodes[i].hp = 2
+                    stripped = []
+                else:
+                    m = m2
+                    stats['ringsStripped'] = stats.get('ringsStripped', 0) + len(stripped)
             sc = score(lv, moves, dens)
             stats['passed'] += 1
             c = to_json(lv, r, relic, tier, slot, f'{g}{n}', sc, dens, attempt, m)
+            for i in stripped: lv.nodes[i].hp = 2  # 다음 need 는 원래 판에서 다시 본다
             if best is None or abs(sc - target) < abs(best['score'] - target): best = c
         if best: cands.append(best)
         if len(cands) >= 40: break
@@ -420,7 +487,7 @@ def bake(relic):
     res, fails = pick_distinct(allres)
     out = []
     for t in COUNTS:
-        tier = sorted([r for r in res if r['tier'] == t], key=lambda r: (region(r), r['score']))
+        tier = order_tier([r for r in res if r['tier'] == t])
         for i, r in enumerate(tier): r['key'] = f'v2-c{relic}-{t}-{i}'
         out += tier
     json.dump(out, open(f'out/v2relic{relic}.json', 'w'))
