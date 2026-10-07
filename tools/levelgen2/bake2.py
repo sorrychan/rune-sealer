@@ -24,7 +24,7 @@ import json, math, os, random, sys, time
 from multiprocessing import Pool
 from rs2 import (Node, Edge, Level, SEAL, SOURCE, CORE, CONDUIT, CURSE, SHIELD, DEFLECT, WARDEN, PURIFIER,
                  noprep_ok, shortest_ok, paths_ok, isolate_ok, isolate_budget_ok, danger_only_ok, ok, timing_margin, _preps, launch_options,
-                 reachable, solution_set)
+                 reachable, solution_set, NON_EMIT)
 from patterns2 import build
 from csolve2 import csolve
 
@@ -72,9 +72,10 @@ def ramp(relic, tier, slot):
     if relic == 5: dlo = 0  # 굴절 판은 풀이가 원래 빡빡하다(동작당 밀도 0.17 안팎)
     out = dict(n=(nhi - 2, nhi), extra=extra + xadd, rings=rings, moves=(lo, moves[1] + add), dens_lo=dlo, danger=k >= 3,
                target=target + OFFSET[relic] + add)
-    # 두 동작이 처음 나오는 자리(섞기 0~3)는 밀도 상한을 1/6까지 받는다("점선 넷 가운데 둘 잇기").
+    # 두 동작이 처음 나오는 자리(섞기 0~3)는 II·IV 에서 밀도 상한을 1/6까지 받는다("점선 넷 가운데 둘 잇기").
     # 0.16이면 위험 제거 금지 뒤 IV 의 이 자리에 남는 판이 없다. 뒤 자리까지 풀면 그 판이 후보 40개를 먼저 채워 길목 끊기 판을 밀어낸다.
-    if 8 <= k < 12: out['dens'] = 0.17
+    # III 은 그 판이 "잇기 둘"(끊기 0)로만 채워져 익히기 끝(6.4)에서 섞기 첫 판(4.7)으로 1.65 떨어졌다(10-07) → 잇기가 축인 II·IV 에만 둔다.
+    if 8 <= k < 12 and relic in (2, 4): out['dens'] = 0.17
     return out
 # 유물마다 뒤로 갈수록 조금씩 어렵게 (새 유물의 익히기 첫 판은 앞 유물 섞기 끝보다 쉽다)
 OFFSET = {1: -0.8, 2: -0.4, 3: 0.0, 4: 0.2, 5: 0.4, 6: 0.5, 7: 0.7}
@@ -220,20 +221,25 @@ def decorate(rng, pat, cfg):
     flip, edges = {}, []
     for idx, (a, b, o) in enumerate(edges_raw):
         on = False
-        if cfg.get('dir', 0) > 0 and idx not in cursed:
+        # 수호·정화 룬은 힘을 받지 않으므로 거기로 향하는 화살표는 뜻이 없다: 그 선은 방향 없이 둔다
+        if cfg.get('dir', 0) > 0 and idx not in cursed and not (nodes[a].is_inert or nodes[b].is_inert):
             if o not in flip: flip[o] = (rng.random() < cfg['dir'], rng.random() < 0.5)
             on, rev = flip[o]
             if on and rev: a, b = b, a
         edges.append(Edge(a, b, directed=on, cursed=idx in cursed))
     if cfg.get('rel') and 'dir' in cfg['rel'] and not any(e.directed for e in edges): return None
     lv = Level(nodes, edges, [(a, b) for a, b, _ in slots_raw], [src], 0, 2)
-    # 기원에서 힘이 닿을 수 없는 자리의 특수 룬은 장식일 뿐이다: 저주·방패 저주·굴절이면 판을 버리고, 통로·고리는 보통 봉인 룬으로 돌린다
+    # 기원에서 힘이 닿을 수 없는 자리는 장식일 뿐이다. 특수 룬은 물론 봉인·통로도 "여기도 길이 있다"는 거짓 신호라(핵 옆이면 더욱) 판을 버린다.
+    # (예전에는 통로·고리만 보통 봉인 룬으로 돌렸다 — 일일 검증 10-06: 캠페인 36판·데일리 41판에 닿을 수 없는 봉인·통로가 남았다.)
     reach = reachable(lv)
-    for i, o in enumerate(nodes):
-        if i in reach: continue
-        if o.type in (CURSE, SHIELD, DEFLECT): return None
-        if o.type == CONDUIT: o.type = SEAL
-        o.hp = 1
+    if any(i not in reach and not o.is_inert and o.type != CORE for i, o in enumerate(nodes)): return None
+    # 죽은 점선 자리: 양 끝 모두 힘을 내보낼 수 없으면(닿지 않거나 저주·방패·핵) 이어도 아무 일이 없다 — 자리를 지운다.
+    # 한쪽만 내보내는 자리(이으면 저주로 이어지는 미끼)는 남긴다. 죽은 자리는 힘을 나르지 않으니 reach 는 그대로다.
+    emit = lambda i: i in reach and nodes[i].type not in NON_EMIT and nodes[i].type != DEFLECT
+    live = [j for j, (a, b, _) in enumerate(slots_raw) if emit(a) or emit(b)]
+    if len(live) < len(slots_raw):
+        slots_raw = [slots_raw[j] for j in live]
+        lv.slots = [(a, b) for a, b, _ in slots_raw]
     lv.eorb = [o for _, _, o in edges_raw]
     lv.sorb = [o for _, _, o in slots_raw]
     lv.norb = norb
@@ -311,6 +317,21 @@ def strip_rings(lv, r, caps):
         if not r2 or any(r2[k] != r[k] for k in ('cuts', 'links', 'shells', 'launches', 'good', 'total')):
             for i in done: lv.nodes[i].hp = 2
             return []
+    return done
+
+
+def strip_shields(lv, r):
+    """저주로 바꿔도 예산 크기 조합의 풀이 집합이 그대로인 방패 저주는 어떤 풀이에서도 흡수를 하지 않는 장식이다: 저주로 돌린다.
+    (방패→저주는 판을 어렵게만 하므로 풀이 집합이 같으면 최소 해도 같다.) 반환: 바꾼 룬 번호 목록."""
+    sh = [i for i, o in enumerate(lv.nodes) if o.type == SHIELD]
+    if not sh: return []
+    size = (len(r['cuts']), len(r['links']), len(r['shells']))
+    base = solution_set(lv, *size)
+    done = []
+    for i in sh:
+        lv.nodes[i].type = CURSE
+        if solution_set(lv, *size) == base: done.append(i)
+        else: lv.nodes[i].type = SHIELD
     return done
 
 
@@ -402,12 +423,26 @@ def make_one(args):
         core_deg = sum(1 for e in lv.edges if e.touches(0) and not (e.directed and e.a == 0)) + sum(1 for a, b in lv.slots if 0 in (a, b))
         stats['patterns'] += 1
         best = None
+        slots0, sorb0, shields0 = lv.slots, lv.sorb, [i for i, o in enumerate(lv.nodes) if o.type == SHIELD]
         for need in range(2, core_deg + 1):
+            lv.slots, lv.sorb, lv.capLinks = slots0, sorb0, caps[1]  # 앞 need 에서 지운 점선·바꾼 방패를 되돌린다
+            for i in shields0: lv.nodes[i].type = SHIELD
             lv.need = need
             r = csolve(lv, *caps, budget=3_000_000, timeout=30)
             if not r: continue
             stats['solved'] += 1
             lv.cuts, lv.links, lv.shells = len(r['cuts']), len(r['links']), len(r['shells'])
+            # 잇기 예산이 0이면 점선 자리는 이을 수 없는 장식이다: 지운다 (예산 안 조합에 잇기가 없으므로 풀이·밀도는 그대로)
+            if not r['links'] and lv.slots:
+                lv.slots, lv.sorb, lv.capLinks = [], [], 0
+                stats['slotsDropped'] = stats.get('slotsDropped', 0) + 1
+                # 점선으로만 닿던 룬이 있었다면 이제 닿지 않는 장식이다: 버린다
+                if len(reachable(lv)) < sum(1 for o in lv.nodes if not o.is_inert): continue
+            # 한 번도 흡수하지 않는 방패 저주는 저주로 돌린다. 방패가 그 유물의 개념이면(IV) 하나는 남아야 한다.
+            sh = strip_shields(lv, r)
+            if sh:
+                stats['shieldsStripped'] = stats.get('shieldsStripped', 0) + len(sh)
+                if cfg.get('shields', (0, 0))[0] > 0 and not any(o.type == SHIELD for o in lv.nodes): continue
             m = metrics(lv)
             for key in ('noprep', 'shortest', 'paths', 'pathsBudget', 'isolate', 'isolateBudget', 'dangerOnly'): stats[key] += m[key]
             moves = lv.cuts + lv.links + lv.shells
@@ -485,6 +520,14 @@ def bake(relic):
     t0 = time.time()
     with Pool(10) as p: allres = p.map(make_one, jobs, chunksize=1)
     res, fails = pick_distinct(allres)
+    # 빈 자리(후보가 전부 앞 판과 지문이 겹침): 난수 갈래를 바꿔 그 자리만 다시 굽고 후보를 뒤에 보탠다 (앞 자리의 선택은 그대로)
+    by = {(r['tier'], r['slot']): r for r in allres}
+    for salt in ('fill1', 'fill2', 'fill3', 'fill4', 'fill5', 'fill6'):
+        if not fails: break
+        print(f'relic {relic}: 빈 자리 {[(f["tier"], f["slot"]) for f in fails]} → 갈래 {salt}로 다시', flush=True)
+        with Pool(10) as p: more = p.map(make_one, [(relic, f['tier'], f['slot'], salt) for f in fails], chunksize=1)
+        for f, m in zip(fails, more): by[(f['tier'], f['slot'])]['cands'] += m['cands']
+        res, fails = pick_distinct(allres)
     out = []
     for t in COUNTS:
         tier = order_tier([r for r in res if r['tier'] == t])

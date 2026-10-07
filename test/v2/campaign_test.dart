@@ -1,4 +1,4 @@
-// V2 구운 판 검증: 풀이 재생, Dart 솔버와의 일치, 난이도 곡선, 개념 순서, 장식 룬 없음.
+// V2 구운 판 검증: 풀이 재생, Dart 솔버와의 일치, 난이도 곡선, 개념 순서, 장식 룬·점선·화살표 없음.
 //   flutter test test/v2/campaign_test.dart
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rune_seal/core/v2/level.dart';
@@ -118,14 +118,37 @@ void main() {
     }
   });
 
-  test('힘이 닿을 수 없는 자리에 저주·방패 저주·굴절·통로·고리가 없다 (캠페인·오늘의 봉인)', () {
+  test('힘이 닿을 수 없는 자리에 룬이 없다 — 수호·정화 룬만 예외 (캠페인·오늘의 봉인)', () {
+    // 닿을 수 없는 봉인·통로도 "여기도 길이 있다"는 거짓 신호라 굽기에서 버린다 (bake2.decorate).
     for (final s in [...bakedStages, for (final d in dailyDays) ...d]) {
       final l = s.level, r = reachable(l);
       for (var i = 0; i < l.nodes.length; i++) {
         final o = l.nodes[i];
-        if (r.contains(i)) continue;
-        expect(o.isCurseLike || o.type == RuneType.deflect || o.isConduit || (o.isSeal && o.hp > 1), false,
-            reason: '${s.phase == Phase.deep ? 'deep' : s.phase.name} c${s.chapterId} #${s.index} n$i ${o.type.name}');
+        if (r.contains(i) || o.isInert || o.isCore) continue;
+        fail('${s.phase.name} c${s.chapterId} #${s.index} n$i ${o.type.name}: 힘이 닿지 않는 자리');
+      }
+    }
+  });
+
+  test('점선 자리는 이을 수 있고 뜻이 있다: 잇기 예산이 0이면 점선이 없고, 양 끝 모두 힘을 못 내보내는 죽은 자리가 없다', () {
+    for (final s in [...bakedStages, for (final d in dailyDays) ...d]) {
+      final l = s.level, r = reachable(l);
+      final tag = '${s.phase.name} c${s.chapterId} #${s.index}';
+      if (l.links == 0) expect(l.slots, isEmpty, reason: '$tag: 잇기 예산 0인데 점선 ${l.slots.length}개');
+      bool emits(int i) => r.contains(i) && !l.nodes[i].isNonEmitting && l.nodes[i].type != RuneType.deflect;
+      for (final sl in l.slots) {
+        expect(emits(sl.a) || emits(sl.b), true, reason: '$tag: 죽은 점선 자리 ${sl.a}-${sl.b}');
+      }
+    }
+  });
+
+  test('수호·정화 룬에 닿는 선은 방향이 없다 (힘을 받지 않는 룬으로 향하는 화살표는 뜻이 없다)', () {
+    for (final s in [...bakedStages, for (final d in dailyDays) ...d]) {
+      final l = s.level;
+      for (final e in l.edges) {
+        if (!e.directed) continue;
+        expect(l.nodes[e.a].isInert || l.nodes[e.b].isInert, false,
+            reason: '${s.phase.name} c${s.chapterId} #${s.index} 선 ${e.a}→${e.b}');
       }
     }
   });
