@@ -4,7 +4,7 @@
 
 # 루네로 (Runero)
 
-글 없이 푸는 모바일 퍼즐 게임이다. 고대 유물에 걸린 룬 봉인을 푸는데, 선을 끊고 이어서 길을 만들어 둔 다음 기원 룬을 길게 눌러 힘을 한 번에 흘려보낸다.
+글을 거의 쓰지 않는 모바일 퍼즐 게임이다. 고대 유물에 걸린 룬 봉인을 푸는데, 선을 끊고 이어서 길을 만들어 둔 다음 기원 룬을 길게 눌러 힘을 한 번에 흘려보낸다.
 
 Flutter로 만들고 있고 아직 출시 전이다. 이 저장소는 완성본보다 **만드는 과정**을 보여 주려고 공개했다. 직접 해 보니 무엇이 재미없었는지, 그게 느낌인지 사실인지 어떻게 확인했는지, 그래서 무엇을 바꿨는지를 문서로 남겨 두었다.
 
@@ -15,7 +15,20 @@ Flutter로 만들고 있고 아직 출시 전이다. 이 저장소는 완성본�
 | 기술 | Flutter / Dart(CustomPainter, flutter_soloud) · 레벨 도구는 Python + C |
 | 검증 | 테스트 104개 · 같은 규칙을 Python·C·Dart로 각각 구현해 무작위 판으로 대조 |
 
-<!-- TODO: 실기기 플레이 GIF 또는 스크린샷 3장(타이틀 · 유물 회로 화면 · 해방 순간)을 여기에 -->
+<table align="center">
+  <tr>
+    <td align="center"><img src="docs/images/play-release.gif" width="190" alt="선을 끊고 기원 룬을 길게 눌러 해방하는 모습"></td>
+    <td align="center"><img src="docs/images/play-link.gif" width="190" alt="굴절 룬이 있는 판을 푸는 모습"></td>
+    <td align="center"><img src="docs/images/screen-circuit.jpg" width="190" alt="유물 회로 화면"></td>
+    <td align="center"><img src="docs/images/screen-demo.jpg" width="190" alt="규칙 시연 카드"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>준비하고, 길게 눌러 해방</sub></td>
+    <td align="center"><sub>굴절 룬이 있는 판</sub></td>
+    <td align="center"><sub>유물의 회로를 따라 푼다</sub></td>
+    <td align="center"><sub>새 규칙은 시연으로</sub></td>
+  </tr>
+</table>
 
 ## 어떻게 하는 게임인가
 
@@ -31,7 +44,7 @@ Flutter로 만들고 있고 아직 출시 전이다. 이 저장소는 완성본�
 
 저주로 새는 길을 끊으면 핵에 닿는 힘도 같이 줄어든다. 어느 갈래를 살리고 어느 갈래를 버릴지가 문제다. 유물이 바뀔 때마다 규칙이 하나씩 늘어난다(잇기 → 흐르는 선 → 방패 저주 → 굴절 → 껍데기 → 정화).
 
-규칙을 글로 설명하지 않는다. 색과 모양으로 구분하고(금 = 봉인, 붉은 = 저주, 보라 = 굴절, 청록 = 선 조작), 새 규칙은 짧은 시연으로 보여 준다.
+규칙 설명은 한 줄을 넘기지 않는다. 룬은 색과 모양으로 구분하고(금 = 봉인, 붉은 = 저주, 보라 = 굴절, 청록 = 선 조작), 새 규칙은 움직이는 시연 카드로 보여 준다.
 
 <p align="center">
   <img src="docs/images/levels-relic5.png" width="720" alt="다섯째 유물의 구운 판 미리보기">
