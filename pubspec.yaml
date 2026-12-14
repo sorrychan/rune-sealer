@@ -24,13 +24,7 @@ dev_dependencies:
 flutter:
   uses-material-design: true
 
-  # 효과음: assets/sfx/<폴더>/<event>_<nn>.wav (lib/game/sfx.dart). 폴더 선언은 하위 폴더를 포함하지 않아 하나씩 적는다.
+  # 효과음: 원본은 assets/sfx/<폴더>/<event>_<nn>.wav 에 두고(싣지 않는다), tools/sfxpack.py 가 묶은
+  # assets/sfxpak/sfx.pak 하나만 싣는다 (lib/game/sfx.dart 의 SfxPak). 묶음이 없어도 빌드는 된다.
   assets:
-    - assets/sfx/common/
-    - assets/sfx/relic1/
-    - assets/sfx/relic2/
-    - assets/sfx/relic3/
-    - assets/sfx/relic4/
-    - assets/sfx/relic5/
-    - assets/sfx/relic6/
-    - assets/sfx/relic7/
+    - assets/sfxpak/

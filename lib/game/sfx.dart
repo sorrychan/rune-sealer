@@ -9,8 +9,12 @@
 /// - 한 파일: `chainStep_01`(두 자리 숫자, 변형 가능)을 5음 음계에 맞춰 재생 속도로 음높이를 바꾼다.
 ///   common 파일을 쓸 때는 유물마다 으뜸음을 옮긴다([relicTonic]). common 파일의 음은 [commonChainRoot].
 /// 같은 폴더에 두 방식이 다 있으면 음마다 파일을 쓴다.
+///
+/// 앱에 싣는 것은 소리 파일이 아니라 그것들을 묶은 `assets/sfxpak/sfx.pak` 하나다([SfxPak]).
+/// 소리 파일을 넣거나 바꾸면 `python3 tools/sfxpack.py`로 다시 묶는다. 묶음이 없으면 소리 없이 돈다.
 library;
 
+import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -130,6 +134,52 @@ class SfxPick {
 
   @override
   String toString() => 'SfxPick($path, ${speed.toStringAsFixed(3)})';
+}
+
+/// 소리 파일 묶음(tools/sfxpack.py 가 만든다). 웹 빌드는 에셋을 주소가 있는 파일로 올리므로,
+/// 원본을 그대로 싣지 않고 내용을 섞은 묶음 하나만 싣는다. 암호화가 아니라 링크로 내려받기를 막는 정도다.
+///
+/// 형식: "RSFX" + 버전(1) + 섞은 본문. 본문 = 색인 길이(u32 LE) + 색인(JSON `[[경로, 위치, 길이], ...]`) + 파일 내용들.
+class SfxPak {
+  SfxPak._();
+
+  static const asset = 'assets/sfxpak/sfx.pak';
+  static const _magic = [0x52, 0x53, 0x46, 0x58, 1]; // "RSFX", 버전 1
+  static const _seed = 0x52554E45; // tools/sfxpack.py 의 SEED 와 같아야 한다
+
+  /// 본문을 섞거나 되돌린다(같은 연산). [from]부터 끝까지 제자리에서 바꾼다.
+  static void scramble(Uint8List bytes, [int from = 0]) {
+    var x = _seed;
+    for (var i = from; i < bytes.length; i++) {
+      x ^= (x << 13) & 0xFFFFFFFF;
+      x ^= x >> 17;
+      x ^= (x << 5) & 0xFFFFFFFF;
+      bytes[i] ^= x & 0xFF;
+    }
+  }
+
+  /// 묶음을 풀어 경로 → 파일 내용. 형식이 다르면 [FormatException].
+  static Map<String, Uint8List> decode(Uint8List pak) {
+    final n = _magic.length;
+    if (pak.length < n + 4) throw const FormatException('소리 묶음이 너무 짧다');
+    for (var i = 0; i < n; i++) {
+      if (pak[i] != _magic[i]) throw const FormatException('소리 묶음이 아니거나 버전이 다르다');
+    }
+    final body = Uint8List.fromList(pak); // 받은 버퍼는 건드리지 않는다
+    scramble(body, n);
+    final headLen = ByteData.sublistView(body).getUint32(n, Endian.little);
+    final dataAt = n + 4 + headLen;
+    if (dataAt > body.length) throw const FormatException('소리 묶음의 색인이 깨졌다');
+    final index = jsonDecode(utf8.decode(Uint8List.sublistView(body, n + 4, dataAt))) as List;
+    final out = <String, Uint8List>{};
+    for (final e in index) {
+      final row = e as List;
+      final key = row[0] as String, at = row[1] as int, len = row[2] as int;
+      if (at < 0 || len < 0 || dataAt + at + len > body.length) throw const FormatException('소리 묶음의 색인이 깨졌다');
+      out[key] = Uint8List.sublistView(body, dataAt + at, dataAt + at + len);
+    }
+    return out;
+  }
 }
 
 /// 에셋 목록에서 이벤트별 파일을 찾아 두는 표. 엔진과 무관한 순수 로직이라 테스트할 수 있다.
@@ -273,8 +323,8 @@ class Sfx {
     _testClick = null;
     status.value = '시작 중 (버퍼 $bufferSize)';
     try {
-      final manifest = await AssetManifest.loadFromAssetBundle(rootBundle);
-      final keys = manifest.listAssets();
+      final files = await _loadPak();
+      final keys = files.keys;
       _bank = SfxBank.fromAssets(keys);
       for (final k in SfxBank.misnamed(keys)) {
         debugPrint('Sfx: 이름 규칙(<event>_<nn>.wav)에 맞지 않아 쓰지 않음: $k');
@@ -284,7 +334,7 @@ class Sfx {
       so.setMaxActiveVoiceCount(24);
       for (final p in _bank.allPaths) {
         try {
-          _sources[p] = await so.loadAsset(p);
+          _sources[p] = await so.loadMem(p, files[p]!);
         } catch (e) {
           debugPrint('Sfx: $p 불러오기 실패: $e');
         }
@@ -296,6 +346,17 @@ class Sfx {
     } catch (e) {
       status.value = '실패: $e';
       debugPrint('Sfx: 엔진 시작 실패: $e');
+    }
+  }
+
+  /// 소리 묶음을 읽는다. 없거나 깨졌으면 빈 목록(소리 없이 돈다).
+  static Future<Map<String, Uint8List>> _loadPak() async {
+    try {
+      final data = await rootBundle.load(SfxPak.asset);
+      return SfxPak.decode(data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes));
+    } catch (e) {
+      debugPrint('Sfx: 소리 묶음을 읽지 못함 ($e). python3 tools/sfxpack.py 로 만든다');
+      return const {};
     }
   }
 

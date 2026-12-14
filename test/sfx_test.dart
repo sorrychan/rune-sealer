@@ -1,10 +1,32 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rune_seal/game/sfx.dart';
 
 double semis(double speed) => 12 * math.log(speed) / math.ln2;
+
+/// tools/sfxpack.py 와 같은 형식으로 묶는다.
+Uint8List pack(Map<String, List<int>> files) {
+  final index = <List<Object>>[];
+  final blob = BytesBuilder();
+  for (final e in files.entries) {
+    index.add([e.key, blob.length, e.value.length]);
+    blob.add(e.value);
+  }
+  final head = utf8.encode(jsonEncode(index));
+  final len = ByteData(4)..setUint32(0, head.length, Endian.little);
+  final bytes = (BytesBuilder()
+        ..add([0x52, 0x53, 0x46, 0x58, 1])
+        ..add(len.buffer.asUint8List())
+        ..add(head)
+        ..add(blob.toBytes()))
+      .toBytes();
+  SfxPak.scramble(bytes, 5);
+  return bytes;
+}
 
 void main() {
   test('파일이 없으면 고를 것이 없다', () {
@@ -108,9 +130,40 @@ void main() {
         if (f is File) f.path.replaceAll(r'\', '/'),
     ];
     expect(SfxBank.misnamed(files), isEmpty);
-    // 폴더도 pubspec에 선언된 것뿐이어야 번들에 들어간다
+    // 앱이 찾는 폴더(common, relic1~7) 밖의 파일은 묶어도 쓰이지 않는다
     for (final f in files.where((f) => f.endsWith('.wav') || f.endsWith('.ogg'))) {
       expect(f, matches(RegExp(r'^assets/sfx/(common|relic[1-7])/[^/]+$')), reason: f);
+    }
+  });
+
+  test('소리 묶음: 풀면 넣은 그대로 나오고, 묶음 안에는 원본이 그대로 보이지 않는다', () {
+    final a = [for (var i = 0; i < 300; i++) i % 251], b = [9, 8, 7, 6];
+    final pak = pack({'assets/sfx/common/clear_01.wav': a, 'assets/sfx/relic2/cut_01.ogg': b});
+    final copy = Uint8List.fromList(pak);
+    final files = SfxPak.decode(pak);
+    expect(files.keys, ['assets/sfx/common/clear_01.wav', 'assets/sfx/relic2/cut_01.ogg']);
+    expect(files['assets/sfx/common/clear_01.wav'], a);
+    expect(files['assets/sfx/relic2/cut_01.ogg'], b);
+    expect(pak, copy, reason: '받은 버퍼는 건드리지 않는다');
+    expect(latin1.decode(pak).contains('clear_01'), false, reason: '색인도 섞여 있다');
+  });
+
+  test('소리 묶음: 형식이 다르면 FormatException', () {
+    expect(() => SfxPak.decode(Uint8List.fromList([1, 2, 3])), throwsFormatException);
+    expect(() => SfxPak.decode(Uint8List.fromList(utf8.encode('RIFF....WAVEfmt '))), throwsFormatException);
+  });
+
+  test('저장소의 소리 묶음은 소리 폴더와 같은 파일을 담고 있다 (묶음이 없으면 건너뜀)', () {
+    final pak = File(SfxPak.asset);
+    if (!pak.existsSync()) return;
+    final files = SfxPak.decode(pak.readAsBytesSync());
+    final sources = [
+      for (final f in Directory('assets/sfx').listSync(recursive: true))
+        if (f is File && (f.path.endsWith('.wav') || f.path.endsWith('.ogg'))) f.path.replaceAll(r'\', '/'),
+    ]..sort();
+    expect(files.keys.toList()..sort(), sources, reason: '소리 파일을 바꿨으면 python3 tools/sfxpack.py');
+    for (final path in sources) {
+      expect(files[path], File(path).readAsBytesSync(), reason: path);
     }
   });
 
