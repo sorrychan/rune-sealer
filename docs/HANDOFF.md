@@ -1,6 +1,6 @@
 # rune_seal 인수인계 문서
 
-작성일: 2026-09-17 · 마지막 갱신: 2026-10-07 (14-10절까지) · 7절 이후가 최신이며 앞 절과 다르면 뒤 절이 우선
+작성일: 2026-09-17 · 마지막 갱신: 2026-12-14 (15절까지) · 7절 이후가 최신이며 앞 절과 다르면 뒤 절이 우선
 저장소: https://github.com/sorrychan/rune-sealer.git (로컬 폴더명 `rune_seal`)
 
 > **새 PC에서 Claude에게 이어서 시킬 때:** 이 파일을 첨부하거나 저장소 폴더를 연결한 뒤
@@ -369,3 +369,19 @@ cd rune_seal && flutter pub get && flutter test
 - **캠페인·데일리 판이 전부 바뀌었다**(판 키는 그대로). 해금 수는 여전히 모든 유물에서 본편 수와 같다(I 24, II 23, III 22, IV 21, V 22, VI 19, VII 22).
 - **테스트:** `campaign_test`에 추가 — 닿을 수 없는 자리에 룬 없음(수호·정화 제외), 잇기 예산 0이면 점선 없음·죽은 점선 자리 없음, 수호·정화 룬에 닿는 선은 방향 없음(캠페인·데일리 모두).
 - **안 한 것(결정 대기):** 치우기(잔해) 0~7단계, 심화 판 크기(`ramp`·`rmax`), 익히기 끝 "아하" 손 판, 빈 자리 4곳(채우려면 late 익히기 지문 기준을 바꾸거나 자리별 시간을 더 줘야 함).
+
+---
+
+## 15. 2026-12-14 웹 빌드와 진행 기록 서버 백업 (Chrome 실행·서버 기록 확인, 폰 브라우저·배포 미확인)
+
+- **결정:** 첫 공개는 웹이다. 무료에 광고·결제가 없어 스토어의 이점이 적고, 패키지 ID·서명·심사 없이 판을 다시 구워도 바로 올릴 수 있다. 앱 출시는 반응을 본 뒤에 정한다. Firebase 프로젝트 `runero-runesealer`(웹 앱만 등록 — Android·iOS는 패키지 ID가 아직 `com.example`이라 ID를 정한 뒤 `flutterfire configure`로 추가).
+- **웹 빌드:** `web/` 추가. `web/index.html`에 소리 엔진의 웹 모듈(`init_soloud.js`) 태그가 있어야 소리가 난다(없으면 `SoLoud.init` 실패). 바탕색·당겨서 새로고침·글자 선택 막기는 같은 파일의 `<style>`. `main.dart`: 브라우저 메뉴 끄기(`BrowserContextMenu`), 마우스 끌기 허용(`scrollBehavior` — 웹 기본값은 마우스로 PageView를 못 넘긴다), `_PortraitFrame`(창이 9:16보다 넓으면 가운데 세로 폭만 사용 — 유물 카드가 넓은 창에서 넘치던 문제).
+- **서버 백업:** 기기 기록(SharedPreferences)이 원본이고 서버는 사본이다. 오프라인에서도 그대로 돈다.
+  - `ProgressStore.exportBackup/mergeBackup`: 올리는 것은 푼 판·완벽·본 카드·힌트/실패 횟수·titleSeen·오늘의 봉인. 시도·잠금·마지막 판·설정은 기기에만. 합치기는 줄어들지 않는다(합집합·큰 값·늦은 날).
+  - `backupDirty`(키 `v2.backup.dirty`)·`backupRev`: 진행이 바뀌면 표시하고, 올린 뒤 바뀐 것이 없을 때만 지운다.
+  - `lib/app/backup_sync.dart`: 시작할 때 dirty가 아니면 서버 기록을 받아 합치고, dirty면 받지 않고 기기 기록을 올린다(그래야 "진행 기록 지우기"가 되살아나지 않는다). 이후 변경은 3초 모아 문서 전체를 덮어쓴다. 실패는 조용히 넘기고 다음 변경·다음 실행에 다시.
+  - `lib/app/firebase_backup.dart`: 익명 로그인 + `progress/{uid}` 문서. 규칙은 `firestore.rules`(본인만, 필드·크기 제한) — 바꾸면 `firebase deploy --only firestore:rules --project runero-runesealer`.
+- **익명 계정의 한계(알고 정한 것):** 익명 로그인 정보도 브라우저 저장소에 있어, Safari가 사이트 데이터를 지우면 진행과 계정이 함께 사라지고 서버 사본을 되찾을 수 없다. 지금 백업은 기반일 뿐이고, 실제 복구·기기 이전은 계정 연결(익명 계정을 Google 등으로 승격)을 붙여야 된다. 그때 여러 기기가 한 문서를 쓰게 되면 "문서 전체 덮어쓰기"를 합치기로 바꿔야 한다.
+- **개발자 옵션:** `devToolsEnabled`(progress_store.dart) = 디버그 빌드 또는 `--dart-define=DEV_TOOLS=true`. 배포 빌드에서는 설정의 개발자 구역이 안 보이고 저장된 `devUnlockAll`도 읽지 않는다. 프레임 확인은 `flutter run --profile --dart-define=DEV_TOOLS=true`. 11절의 "출시 전 `showDevTools = false`"는 이것으로 대신한다.
+- **배포:** `flutter build web --release && firebase deploy --only hosting --project runero-runesealer` → `https://runero-runesealer.web.app`. 아직 올리지 않았다.
+- **남은 것:** 첫 판에서 소리가 깨지는 듯한 현상(웹은 COOP/COEP 헤더가 없으면 소리 합성이 화면과 같은 스레드에서 돈다 — 릴리스 빌드·버퍼 크기로 확인 후 결정), 폰 브라우저 조작감(길게 누르기·끌기), `web/icons`·favicon이 Flutter 기본 그림, 개인정보처리방침 한 쪽, iOS Safari는 진동 없음.
