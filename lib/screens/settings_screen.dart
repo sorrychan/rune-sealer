@@ -9,9 +9,6 @@ import '../game/game_painter.dart' show ink, red, gold;
 import '../game/sfx.dart';
 import '../levels/campaign.dart';
 
-/// 개발자 구역 표시. 출시 때 false로.
-const showDevTools = true;
-
 class SettingsScreen extends StatelessWidget {
   final ProgressStore store;
   const SettingsScreen({super.key, required this.store});
@@ -101,8 +98,8 @@ class SettingsScreen extends StatelessWidget {
                 child: const Text('지우기'),
               ),
             ),
-            // 개발자 구역: 출시 전까지는 모든 빌드에서 보인다 (디버그 빌드는 프레임이 안 나와 확인용으로 못 쓴다)
-            if (showDevTools) ...[
+            // 개발자 구역: 디버그 빌드와 DEV_TOOLS 를 켠 빌드에서만 보인다 (progress_store.dart 의 devToolsEnabled)
+            if (devToolsEnabled) ...[
               const SizedBox(height: 28),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 24),
