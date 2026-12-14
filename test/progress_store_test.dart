@@ -137,4 +137,80 @@ void main() {
     s.setDevUnlockAll(true);
     expect(s.dailyUnlocked, true);
   });
+
+  test('백업: 내보낸 기록을 빈 기기에 합치면 진행이 돌아오고, 기기에도 저장된다', () async {
+    final s = await open({});
+    s.markCleared(a, perfect: true);
+    s.markCleared(b, perfect: false);
+    s.recordFail(b);
+    s.markSeen('cut');
+    s.addHintUse(a.key);
+    s.markTitleSeen();
+    s.markDailyCleared(274, 1);
+    final data = s.exportBackup();
+
+    final fresh = await open({});
+    expect(fresh.mergeBackup(data), true);
+    expect(fresh.isCleared(a), true);
+    expect(fresh.isPerfect(a), true);
+    expect(fresh.isCleared(b), true);
+    expect(fresh.isPerfect(b), false);
+    expect(fresh.failsOf(b), 1);
+    expect(fresh.hasSeen('cut'), true);
+    expect(fresh.hintUses[a.key], 1);
+    expect(fresh.titleSeen, true);
+    expect(fresh.dailyCleared(274), 2);
+    expect(fresh.backupDirty, false, reason: '받은 기록은 다시 올릴 것이 아니다');
+    expect(fresh.mergeBackup(data), false, reason: '같은 기록을 또 합치면 바뀌는 것이 없다');
+
+    final again = ProgressStore();
+    await again.init();
+    expect(again.isPerfect(a), true);
+    expect(again.dailyCleared(274), 2);
+  });
+
+  test('백업: 합쳐도 기기 기록은 줄지 않고, 형이 다른 값은 건너뛴다', () async {
+    final s = await open({});
+    s.markCleared(a, perfect: true);
+    s.markDailyCleared(275, 0);
+    final changed = s.mergeBackup({
+      'cleared': [b.key, 3],
+      'perfect': 'x',
+      'hints': {a.key: 'many'},
+      'titleSeen': false,
+      'dailyDay': 274,
+      'dailyCleared': 3,
+    });
+    expect(changed, true);
+    expect(s.isCleared(a), true);
+    expect(s.isPerfect(a), true);
+    expect(s.isCleared(b), true);
+    expect(s.hintUses, isEmpty);
+    expect(s.dailyCleared(275), 1, reason: '더 이른 날의 기록이 오늘 기록을 덮지 않는다');
+  });
+
+  test('백업: 진행이 바뀌면 올릴 것이 생기고, 올린 뒤 바뀐 것이 없을 때만 지워진다', () async {
+    final s = await open({});
+    expect(s.backupDirty, false);
+    var calls = 0;
+    s.onProgressChanged = () => calls++;
+    s.markCleared(a, perfect: false);
+    expect(s.backupDirty, true);
+    expect(calls, 1);
+    expect((await SharedPreferences.getInstance()).getBool('v2.backup.dirty'), true);
+
+    final rev = s.backupRev;
+    s.markSeen('cut');
+    s.markBackupSaved(rev);
+    expect(s.backupDirty, true, reason: '올리는 사이에 또 바뀌었다');
+    s.markBackupSaved(s.backupRev);
+    expect(s.backupDirty, false);
+
+    await s.resetProgress();
+    expect(s.backupDirty, true, reason: '지운 것도 서버에 올려야 한다');
+    expect(s.exportBackup()['cleared'], isEmpty);
+
+    final again = await open({'v2.backup.dirty': true});
+    expect(again.backupDirty, true, reason: '못 올린 채 껐으면 다음 실행에 이어서 올린다');
+  });
 }

@@ -57,3 +57,7 @@ __pycache__/
 # 효과음 원본은 라이선스상 재배포할 수 없어 올리지 않는다. 폴더는 .gitkeep 으로 남긴다.
 /assets/sfx/**/*.wav
 /assets/sfx/**/*.ogg
+
+# Firebase CLI 로그와 배포 캐시
+firebase-debug.log
+.firebase/

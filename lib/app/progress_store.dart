@@ -3,6 +3,8 @@
 ///
 /// V2(해방 규칙)부터 진행 기록은 'v2.' 접두어 키에 새로 쓴다. V1 기록(접두어 없는 키)은 읽지 않는다.
 /// 소리·진동·개발자 옵션은 접두어 없이 그대로 쓴다.
+///
+/// 서버 백업(app/backup_sync.dart)은 여기의 [exportBackup]·[mergeBackup]만 쓴다. 기기 기록이 원본이고 서버는 사본이다.
 library;
 
 import 'package:flutter/foundation.dart';
@@ -11,6 +13,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../core/v2/level.dart';
 import '../game/sfx.dart';
 import '../levels/campaign.dart';
+
+/// 개발자 옵션(설정 화면의 개발자 구역, 해금 무시)을 쓸 수 있는 빌드인가.
+/// 디버그 빌드에서는 항상 켜진다. 프로필·릴리스 빌드에서 쓰려면(프레임 확인 등)
+/// `flutter run --profile --dart-define=DEV_TOOLS=true` 처럼 켠다. 배포 빌드에는 넣지 않는다.
+const devToolsEnabled = kDebugMode || bool.fromEnvironment('DEV_TOOLS');
 
 class ProgressStore extends ChangeNotifier {
   SharedPreferences? _prefs;
@@ -46,6 +53,15 @@ class ProgressStore extends ChangeNotifier {
   /// 오늘의 봉인: 마지막으로 푼 날짜 번호(levels/daily.dart)와 그날 앞에서부터 푼 판 수.
   int _dailyDay = -1, _dailyCleared = 0;
 
+  /// 서버 백업: 진행이 바뀐 뒤 아직 올리지 못했으면 true. 기기에 저장해 두고 다음 실행에 이어서 올린다.
+  bool backupDirty = false;
+
+  /// 진행이 바뀔 때마다 1씩 오른다. 올리는 도중에 또 바뀌었는지 가리는 데 쓴다.
+  int backupRev = 0;
+
+  /// 백업에 올라가는 진행 기록이 바뀔 때마다 불린다.
+  VoidCallback? onProgressChanged;
+
   Future<void> init() async {
     final p = _prefs = await SharedPreferences.getInstance();
     _cleared.addAll(p.getStringList('v2.cleared') ?? const []);
@@ -62,10 +78,12 @@ class ProgressStore extends ChangeNotifier {
     soundOn = p.getBool('soundOn') ?? true;
     hapticsOn = p.getBool('hapticsOn') ?? true;
     volume = (p.getDouble('volume') ?? 1.0).clamp(0.0, 1.0);
-    devUnlockAll = p.getBool('devUnlockAll') ?? false;
+    // 개발자 옵션이 없는 빌드에서는 저장된 값이 있어도 읽지 않는다 (웹에서는 저장소를 직접 고칠 수 있다)
+    devUnlockAll = devToolsEnabled && (p.getBool('devUnlockAll') ?? false);
     lastStage = (p.getInt('v2.lastStage') ?? 0).clamp(0, campaign.length - 1).toInt();
     _dailyDay = p.getInt('v2.daily.day') ?? -1;
     _dailyCleared = p.getInt('v2.daily.cleared') ?? 0;
+    backupDirty = p.getBool('v2.backup.dirty') ?? false;
 
     _applySettings();
   }
@@ -102,6 +120,7 @@ class ProgressStore extends ChangeNotifier {
     if (!changed) return;
     _prefs?.setStringList('v2.cleared', _cleared.toList());
     _prefs?.setStringList('v2.perfect', _perfect.toList());
+    _touch();
     notifyListeners();
   }
 
@@ -139,6 +158,7 @@ class ProgressStore extends ChangeNotifier {
   bool recordFail(StageRef s) {
     _fails[s.key] = (_fails[s.key] ?? 0) + 1;
     _saveMap('v2.fails', _fails);
+    _touch();
     final max = attemptsMax(s);
     if (max == 0) return false;
     final used = (_attemptsUsed[s.key] ?? 0) + 1;
@@ -256,6 +276,7 @@ class ProgressStore extends ChangeNotifier {
     _dailyCleared = index + 1;
     _prefs?.setInt('v2.daily.day', day);
     _prefs?.setInt('v2.daily.cleared', _dailyCleared);
+    _touch();
     notifyListeners();
   }
 
@@ -268,7 +289,8 @@ class ProgressStore extends ChangeNotifier {
   // ── 힌트 ──
   void addHintUse(String key) {
     hintUses[key] = (hintUses[key] ?? 0) + 1;
-    _prefs?.setStringList('v2.hints', [for (final e in hintUses.entries) '${e.key}:${e.value}']);
+    _saveMap('v2.hints', hintUses);
+    _touch();
   }
 
   int get totalHintUses => hintUses.values.fold(0, (a, b) => a + b);
@@ -279,12 +301,14 @@ class ProgressStore extends ChangeNotifier {
   void _unsee(Iterable<String> ids) {
     seenCards.removeWhere(ids.contains);
     _prefs?.setStringList('v2.seen', seenCards);
+    _touch();
   }
 
   void markSeen(String id) {
     if (seenCards.contains(id)) return;
     seenCards.add(id);
     _prefs?.setStringList('v2.seen', seenCards);
+    _touch();
   }
 
   // ── 타이틀 · 설정 ──
@@ -292,6 +316,7 @@ class ProgressStore extends ChangeNotifier {
     if (titleSeen) return;
     titleSeen = true;
     _prefs?.setBool('v2.titleSeen', true);
+    _touch();
   }
 
   void setSound(bool v) {
@@ -329,6 +354,7 @@ class ProgressStore extends ChangeNotifier {
       _cleared.add(campaign[i].key);
     }
     _prefs?.setStringList('v2.cleared', _cleared.toList());
+    _touch();
     notifyListeners();
   }
 
@@ -349,10 +375,12 @@ class ProgressStore extends ChangeNotifier {
     _saveMap('v2.fails', _fails);
     _saveMap('v2.attempts', _attemptsUsed);
     _saveMap('v2.locks', _lockedUntil);
+    _touch();
     notifyListeners();
   }
 
   /// 진행·본 카드를 지운다. 설정은 남긴다. 타이틀은 이미 봤으므로 콜드 오픈은 다시 하지 않는다.
+  /// 서버 사본도 다음 백업 때 지운 상태로 덮인다.
   Future<void> resetProgress() async {
     _cleared.clear();
     _perfect.clear();
@@ -377,6 +405,100 @@ class ProgressStore extends ChangeNotifier {
       await p.remove('v2.daily.day');
       await p.remove('v2.daily.cleared');
     }
+    _touch();
     notifyListeners();
+  }
+
+  // ── 서버 백업 ──
+  void _touch() {
+    backupRev++;
+    if (!backupDirty) {
+      backupDirty = true;
+      _prefs?.setBool('v2.backup.dirty', true);
+    }
+    onProgressChanged?.call();
+  }
+
+  /// [rev] 시점의 기록을 서버에 올렸다. 그 뒤로 바뀐 것이 없을 때만 '올림'으로 친다.
+  void markBackupSaved(int rev) {
+    if (rev != backupRev || !backupDirty) return;
+    backupDirty = false;
+    _prefs?.setBool('v2.backup.dirty', false);
+  }
+
+  /// 서버에 올리는 진행 기록. 시도·잠금·마지막 판·설정은 기기에만 둔다.
+  Map<String, Object?> exportBackup() => {
+        'v': 1,
+        'cleared': _cleared.toList()..sort(),
+        'perfect': _perfect.toList()..sort(),
+        'seen': [...seenCards],
+        'hints': {...hintUses},
+        'fails': {..._fails},
+        'titleSeen': titleSeen,
+        'dailyDay': _dailyDay,
+        'dailyCleared': _dailyCleared,
+      };
+
+  /// 서버 기록을 기기 기록에 합친다. 줄어드는 것은 없다(목록은 합집합, 횟수는 큰 값, 오늘의 봉인은 늦은 날).
+  /// 모르는 값·형이 다른 값은 건너뛴다. 기기 기록이 바뀌었으면 true.
+  bool mergeBackup(Map<String, Object?> data) {
+    Iterable<String> strings(Object? v) => v is List ? v.whereType<String>() : const <String>[];
+    Map<String, int> counts(Object? v) => {
+          if (v is Map)
+            for (final e in v.entries)
+              if (e.key is String && e.value is num) e.key as String: (e.value as num).toInt(),
+        };
+    bool raise(Map<String, int> into, Map<String, int> from) {
+      var c = false;
+      from.forEach((k, n) {
+        if (n > (into[k] ?? 0)) {
+          into[k] = n;
+          c = true;
+        }
+      });
+      return c;
+    }
+
+    var changed = false;
+    for (final k in strings(data['cleared'])) {
+      changed = _cleared.add(k) || changed;
+    }
+    for (final k in strings(data['perfect'])) {
+      changed = _perfect.add(k) || changed;
+    }
+    for (final k in strings(data['seen'])) {
+      if (!seenCards.contains(k)) {
+        seenCards.add(k);
+        changed = true;
+      }
+    }
+    changed = raise(hintUses, counts(data['hints'])) || changed;
+    changed = raise(_fails, counts(data['fails'])) || changed;
+    if (data['titleSeen'] == true && !titleSeen) {
+      titleSeen = true;
+      changed = true;
+    }
+    final day = data['dailyDay'], n = data['dailyCleared'];
+    if (day is num && n is num) {
+      final d = day.toInt(), c = n.toInt();
+      if (d > _dailyDay || (d == _dailyDay && c > _dailyCleared)) {
+        _dailyDay = d;
+        _dailyCleared = c;
+        changed = true;
+      }
+    }
+    if (!changed) return false;
+
+    final p = _prefs;
+    p?.setStringList('v2.cleared', _cleared.toList());
+    p?.setStringList('v2.perfect', _perfect.toList());
+    p?.setStringList('v2.seen', seenCards);
+    _saveMap('v2.hints', hintUses);
+    _saveMap('v2.fails', _fails);
+    p?.setBool('v2.titleSeen', titleSeen);
+    p?.setInt('v2.daily.day', _dailyDay);
+    p?.setInt('v2.daily.cleared', _dailyCleared);
+    notifyListeners();
+    return true;
   }
 }
