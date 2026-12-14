@@ -4,15 +4,17 @@
 
 # 루네로 (Runero)
 
+**웹에서 바로 해 보기 → [runero-runesealer.web.app](https://runero-runesealer.web.app)** (폰 브라우저 권장, 설치 없음)
+
 글을 거의 쓰지 않는 모바일 퍼즐 게임이다. 고대 유물에 걸린 룬 봉인을 푸는데, 선을 끊고 이어서 길을 만들어 둔 다음 기원 룬을 길게 눌러 힘을 한 번에 흘려보낸다.
 
-Flutter로 만들고 있고 아직 출시 전이다. 이 저장소는 완성본보다 **만드는 과정**을 보여 주려고 공개했다. 직접 해 보니 무엇이 재미없었는지, 그게 느낌인지 사실인지 어떻게 확인했는지, 그래서 무엇을 바꿨는지를 문서로 남겨 두었다.
+Flutter로 만들고 있고, 만드는 중인 판을 웹에 먼저 올려 두었다. 이 저장소는 완성본보다 **만드는 과정**을 보여 주려고 공개했다. 직접 해 보니 무엇이 재미없었는지, 그게 느낌인지 사실인지 어떻게 확인했는지, 그래서 무엇을 바꿨는지를 문서로 남겨 두었다.
 
 | | |
 |---|---|
-| 상태 | 출시 전 · 아래 수치는 2026-10-07 기준 |
+| 상태 | 웹 공개(만드는 중) · 아래 수치는 2026-10-07 기준 |
 | 분량 | 유물 7개 · 캠페인 195판(손으로 만든 도입 17 + 도구로 구운 178) · 오늘의 봉인 56일분 168판 |
-| 기술 | Flutter / Dart(CustomPainter, flutter_soloud) · 레벨 도구는 Python + C |
+| 기술 | Flutter / Dart(CustomPainter, flutter_soloud) · 웹은 Firebase Hosting, 진행 기록 백업은 익명 로그인 + Firestore · 레벨 도구는 Python + C |
 | 검증 | 테스트 104개 · 같은 규칙을 Python·C·Dart로 각각 구현해 무작위 판으로 대조 |
 
 <table align="center">
@@ -95,10 +97,11 @@ test/           엔진·솔버·힌트·캠페인 데이터 검사, Python과 �
 ```bash
 flutter pub get
 flutter analyze && flutter test
-flutter run
+flutter run              # 연결된 기기·시뮬레이터
+flutter run -d chrome    # 웹
 ```
 
-Dart SDK 3.5 이상.
+Dart SDK 3.5 이상. 진행 기록 백업은 웹에서만 켜져 있고, 서버에 닿지 않아도 기기 기록만으로 그대로 돈다.
 
 효과음 파일은 저장소에 없다. 라이선스를 받아 쓰는 소리라서 원본을 다시 배포할 수 없다. 파일이 없어도 빌드와 실행은 되고 소리만 나지 않는다. 직접 넣으려면 `assets/sfx/common/<이벤트>_<번호>.wav` 형식으로 두면 된다(이벤트 이름은 [감각 계획](docs/SENSORY_PLAN.md)의 표 참고).
 
