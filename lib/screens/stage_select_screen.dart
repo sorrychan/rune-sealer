@@ -333,6 +333,7 @@ class _StageSelectScreenState extends State<StageSelectScreen> with TickerProvid
                   open: open,
                   cleared: cleared,
                   perfect: perfect,
+                  graded: s.gradeMax > 0,
                   pulse: current ? _pulse.value : -1,
                   label: open && lockedUntil == null ? '$number' : '',
                   lock: lockedUntil == null ? -1 : _lockFraction(lockedUntil),
@@ -563,13 +564,16 @@ class _NodePainter extends CustomPainter {
   final Color accent;
   final bool deep, open, cleared, perfect;
 
+  /// 등급 판인가 (완벽을 얻을 수 있는 판). 본편 판에는 별 자리가 없다.
+  final bool graded;
+
   /// 0~1이면 다음에 풀 자리의 맥박, 음수면 없음.
   final double pulse;
   final String label;
 
   /// 잠시 닫힌 판: 남은 잠금 비율 (1 = 방금 닫힘). 음수면 열려 있음.
   final double lock;
-  _NodePainter({required this.accent, required this.deep, required this.open, required this.cleared, required this.perfect, required this.pulse, required this.label, this.lock = -1});
+  _NodePainter({required this.accent, required this.deep, required this.open, required this.cleared, required this.perfect, required this.pulse, required this.label, this.graded = false, this.lock = -1});
 
   Path _shape(Offset c, double r) {
     if (!deep) return Path()..addOval(Rect.fromCircle(center: c, radius: r));
@@ -631,19 +635,37 @@ class _NodePainter extends CustomPainter {
       // 잠긴 자리: 가운데 작은 점
       canvas.drawCircle(c, 2.2, Paint()..color = ink.withAlpha(50));
     }
-    if (perfect) {
-      // 완벽: 오른쪽 위 작은 네 갈래 별
+    if (graded) {
       final s = Offset(c.dx + r * 0.72, c.dy - r * 0.72);
-      final star = Paint()
-        ..color = accent
-        ..strokeWidth = 1.6
-        ..strokeCap = StrokeCap.round;
-      canvas.drawLine(s.translate(-4, 0), s.translate(4, 0), star);
-      canvas.drawLine(s.translate(0, -4), s.translate(0, 4), star);
+      if (perfect) {
+        // 완벽: 오른쪽 위 작은 네 갈래 별
+        final star = Paint()
+          ..color = accent
+          ..strokeWidth = 1.6
+          ..strokeCap = StrokeCap.round;
+        canvas.drawLine(s.translate(-4, 0), s.translate(4, 0), star);
+        canvas.drawLine(s.translate(0, -4), s.translate(0, 4), star);
+      } else if (cleared) {
+        // 풀었지만 아직 완벽이 아닌 등급 판: 같은 자리에 테두리만 있는 네 갈래 별. 안 푼 판(열림·잠김)에는 별이 없다
+        const o = 5.0, n = 1.5;
+        final outline = Path()..moveTo(s.dx, s.dy - o);
+        for (var k = 1; k < 8; k++) {
+          final an = -math.pi / 2 + k * math.pi / 4;
+          final rad = k.isEven ? o : n;
+          outline.lineTo(s.dx + math.cos(an) * rad, s.dy + math.sin(an) * rad);
+        }
+        canvas.drawPath(
+            outline..close(),
+            Paint()
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 1
+              ..strokeJoin = StrokeJoin.round
+              ..color = accent.withAlpha((255 * 0.3).round()));
+      }
     }
   }
 
   @override
   bool shouldRepaint(covariant _NodePainter old) =>
-      old.pulse != pulse || old.cleared != cleared || old.open != open || old.perfect != perfect || old.label != label || old.accent != accent || old.lock != lock;
+      old.pulse != pulse || old.cleared != cleared || old.open != open || old.perfect != perfect || old.graded != graded || old.label != label || old.accent != accent || old.lock != lock;
 }

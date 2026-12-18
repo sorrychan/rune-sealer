@@ -773,6 +773,30 @@ class GamePainter extends CustomPainter {
         c.drawArc(Rect.fromCircle(center: Offset(x, y + 2), radius: 5.5), -math.pi * 0.9, math.pi * 0.8, false,
             p..color = i < g.shells ? silver : _a(silver, 0.22));
       }
+      y += 20;
+    }
+
+    // 봉인 눈금(등급 판만): 깰 수 있는 봉인 룬의 최대치만큼 작은 금색 마름모. 깨진 만큼 채워지고, 다 차면 전체가 밝아진다.
+    // 연쇄 중에 굴절로 다시 봉인되면 줄어든다. 예산 줄이 아니므로 힌트 1단계의 rows 에는 넣지 않는다.
+    if (g.gradeMax > 0) {
+      final broken = g.sealsBroken;
+      final full = broken >= g.gradeMax;
+      const h = 6 * math.sqrt2 / 2; // 한 변 6인 마름모의 반대각선
+      final fill = Paint()..color = _a(gold, full ? 1.0 : 0.7);
+      final rim = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.2
+        ..color = _a(gold, 0.35);
+      for (var i = 0; i < g.gradeMax; i++) {
+        final x = size.width / 2 + (i - (g.gradeMax - 1) / 2) * 14;
+        final d = Path()
+          ..moveTo(x, y - h)
+          ..lineTo(x + h, y)
+          ..lineTo(x, y + h)
+          ..lineTo(x - h, y)
+          ..close();
+        c.drawPath(d, i < broken ? fill : rim);
+      }
     }
 
     // 힌트 1단계: 다음에 할 행동의 종류(끊기·잇기·껍데기)만 HUD에서 짚어 준다

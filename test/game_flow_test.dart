@@ -9,6 +9,7 @@ import 'package:rune_seal/app/progress_store.dart';
 import 'package:rune_seal/core/v2/hint.dart';
 import 'package:rune_seal/core/v2/level.dart';
 import 'package:rune_seal/core/v2/solver.dart';
+import 'package:rune_seal/core/v2/world.dart';
 import 'package:rune_seal/game/game_controller.dart';
 import 'package:rune_seal/game/game_painter.dart';
 import 'package:rune_seal/game/particle_pool.dart';
@@ -85,7 +86,7 @@ void slashLine(GameController g, int k) {
 }
 
 void main() {
-  testWidgets('구운 풀이를 두고 길게 눌러 해방하면 풀리고, 완벽으로 기록되며 다음 판으로 간다', (tester) async {
+  testWidgets('구운 풀이를 두고 길게 눌러 해방하면 풀리고, 기록되며 다음 판으로 간다 (본편 판은 완벽이 없다)', (tester) async {
     final g = await controller(tester, {'v2.titleSeen': true});
     final i = campaign.indexWhere((s) => s.phase == Phase.learn && s.level.plan!.cuts.isNotEmpty);
     g.start(i);
@@ -97,8 +98,231 @@ void main() {
     }
     expect(g.levelIdx, i + 1);
     expect(g.store.isCleared(campaign[i]), true);
-    expect(g.store.isPerfect(campaign[i]), true, reason: '첫 해방에 풀었다');
+    expect(g.store.isPerfect(campaign[i]), false, reason: '본편 판에는 등급이 없다');
     await tester.pump(const Duration(seconds: 1)); // 클리어 진동의 두 번째 두드림 타이머
+  });
+
+  // ── 등급 판(심화 해독): 완벽 = 깰 수 있는 봉인 룬을 최대로 깼다 ──
+  /// 해방한 뒤 판정(풀림·실패)이 날 때까지.
+  void untilJudged(GameController g) {
+    for (var k = 0; k < 900 && g.state == PlayState.play; k++) {
+      g.advance(1 / 60);
+    }
+  }
+
+  /// 클리어 연출이 끝나 기록되고 다른 판으로 넘어갈 때까지.
+  void untilLeft(GameController g, int i) {
+    for (var k = 0; k < 600 && g.levelIdx == i; k++) {
+      g.advance(1 / 60);
+    }
+  }
+
+  testWidgets('등급 판에서 구운 풀이(최대치 풀이)로 해방하면 봉인 눈금이 다 차고 완벽으로 기록된다', (tester) async {
+    final g = await controller(tester, {'v2.titleSeen': true});
+    final i = campaign.indexWhere((s) => s.gradeMax > 0);
+    expect(i, greaterThanOrEqualTo(0));
+    final stage = campaign[i];
+    g.start(i);
+    closeCards(g);
+    expect(g.gradeMax, stage.gradeMax);
+    expect(g.gradeMax, greaterThan(0));
+    expect(g.sealsBroken, 0, reason: '해방 전에는 눈금이 비어 있다');
+    GamePainter(g).paint(Canvas(PictureRecorder()), const Size(390, 800)); // 빈 눈금이 예외 없이 그려진다
+    applyPlan(g, g.level.plan!);
+    holdRelease(g);
+    untilJudged(g);
+    expect(g.state, PlayState.win);
+    expect(g.sealsBroken, g.gradeMax);
+    expect(g.winPerfect, true);
+    GamePainter(g).paint(Canvas(PictureRecorder()), const Size(390, 800)); // 다 찬 눈금
+    untilLeft(g, i);
+    expect(g.store.isCleared(stage), true);
+    expect(g.store.isPerfect(stage), true);
+    expect(g.gradeMax, campaign[g.levelIdx].gradeMax, reason: '판이 바뀌면 최대치도 그 판의 값이다');
+    await tester.pump(const Duration(seconds: 1));
+  });
+
+  testWidgets('등급 판을 최대치보다 적게 깨고 풀면 클리어만 기록된다', (tester) async {
+    // 구운 풀이에서 끊는 선 하나만 바꿔, 풀리지만 봉인 룬이 덜 깨지는 풀이를 찾는다
+    var i = -1;
+    Plan? low;
+    for (var c = 0; c < campaign.length && low == null; c++) {
+      final s = campaign[c];
+      if (s.gradeMax == 0) continue;
+      final p = s.level.plan!;
+      for (var at = 0; at < p.cuts.length && low == null; at++) {
+        for (var k = 0; k < s.level.edges.length && low == null; k++) {
+          if (p.cuts.contains(k)) continue;
+          final q = Plan(cuts: [...p.cuts]..[at] = k, links: p.links, shells: p.shells, launches: p.launches);
+          final w = World(s.level);
+          for (final e in q.cuts) {
+            w.cutEdge(e);
+          }
+          for (final j in q.links) {
+            w.link(j);
+          }
+          for (final n in q.shells) {
+            w.addShell(n);
+          }
+          for (var j = 0; j < q.launches.length; j += 2) {
+            w.setDrop(q.launches[j], q.launches[j + 1]);
+          }
+          w.release();
+          w.step(double.infinity);
+          if (w.solved && w.brokenSeals < s.gradeMax) {
+            i = c;
+            low = q;
+          }
+        }
+      }
+    }
+    expect(low, isNotNull, reason: '덜 깨지는 풀이가 있는 등급 판이 하나는 있어야 한다');
+    final g = await controller(tester, {'v2.titleSeen': true});
+    final stage = campaign[i];
+    g.start(i);
+    closeCards(g);
+    applyPlan(g, low!);
+    holdRelease(g);
+    untilJudged(g);
+    expect(g.state, PlayState.win);
+    expect(g.sealsBroken, lessThan(g.gradeMax));
+    expect(g.winPerfect, false);
+    untilLeft(g, i);
+    expect([g.store.isCleared(stage), g.store.isPerfect(stage)], [true, false]);
+    await tester.pump(const Duration(seconds: 1));
+  });
+
+  testWidgets('등급 판은 실패한 뒤에 최대치를 깨도 완벽이다 (실패는 완벽과 무관)', (tester) async {
+    final g = await controller(tester, {'v2.titleSeen': true});
+    final i = campaign.indexWhere((s) => s.gradeMax > 0);
+    final stage = campaign[i];
+    g.start(i);
+    closeCards(g);
+    // 준비 없이 해방 → 실패 → 준비 상태로 복귀
+    holdRelease(g);
+    untilJudged(g);
+    expect(g.state, PlayState.fail);
+    for (var k = 0; k < 120 && g.state == PlayState.fail; k++) {
+      g.advance(1 / 60);
+    }
+    expect(g.state, PlayState.play);
+    expect(g.sealsBroken, 0, reason: '복귀하면 눈금도 비워진다');
+    applyPlan(g, g.level.plan!);
+    holdRelease(g);
+    untilJudged(g);
+    expect(g.state, PlayState.win);
+    expect(g.winPerfect, true);
+    untilLeft(g, i);
+    expect(g.store.isPerfect(stage), true);
+    await tester.pump(const Duration(seconds: 1));
+  });
+
+  testWidgets('등급 판에서 3단계 힌트를 본 뒤에는 최대치를 깨도 완벽이 아니다', (tester) async {
+    final g = await controller(tester, {'v2.titleSeen': true});
+    final i = campaign.indexWhere((s) => s.gradeMax > 0);
+    final stage = campaign[i];
+    g.start(i);
+    closeCards(g);
+    for (var n = 0; n < GameController.maxHintLevel; n++) {
+      await tester.runAsync(g.requestHint);
+    }
+    expect(g.hintLevel, GameController.maxHintLevel);
+    applyPlan(g, g.level.plan!);
+    holdRelease(g);
+    untilJudged(g);
+    expect(g.state, PlayState.win);
+    expect(g.sealsBroken, g.gradeMax);
+    expect(g.winPerfect, false);
+    untilLeft(g, i);
+    expect(g.store.isCleared(stage), true);
+    expect(g.store.isPerfect(stage), false);
+    await tester.pump(const Duration(seconds: 1));
+  });
+
+  testWidgets('3단계 힌트를 본 판은 나갔다 들어와도 완벽이 아니다. 한 번 풀고 나면 다시 완벽을 얻을 수 있다', (tester) async {
+    final g = await controller(tester, {'v2.titleSeen': true});
+    final i = campaign.indexWhere((s) => s.gradeMax > 0);
+    final stage = campaign[i];
+    g.start(i);
+    closeCards(g);
+    for (var n = 0; n < GameController.maxHintLevel; n++) {
+      await tester.runAsync(g.requestHint);
+    }
+    expect(g.store.sawExactHint(stage), true);
+    final p = await SharedPreferences.getInstance();
+    expect(p.getStringList('v2.exactHint'), [stage.key], reason: '기기에 남는다');
+    expect(g.store.exportBackup().toString().contains('exactHint'), false, reason: '백업에는 넣지 않는다');
+    // 나갔다 다시 들어와 최대치 풀이로 푼다
+    g.start(i);
+    closeCards(g);
+    applyPlan(g, g.level.plan!);
+    holdRelease(g);
+    untilJudged(g);
+    expect([g.state, g.sealsBroken == g.gradeMax, g.winPerfect], [PlayState.win, true, false]);
+    untilLeft(g, i);
+    expect([g.store.isCleared(stage), g.store.isPerfect(stage), g.store.sawExactHint(stage)], [true, false, false], reason: '풀면 힌트를 본 표시는 지워진다');
+    // 다시 들어와 힌트 없이 풀면 완벽
+    g.start(i);
+    closeCards(g);
+    applyPlan(g, g.level.plan!);
+    holdRelease(g);
+    untilJudged(g);
+    expect(g.winPerfect, true);
+    expect(g.store.isPerfect(stage), true);
+    untilLeft(g, i);
+    await tester.pump(const Duration(seconds: 1));
+  });
+
+  testWidgets('클리어와 완벽은 풀린 순간에 기록된다: 연출 중에 다시 하기를 해도 남는다 (오늘의 봉인 포함)', (tester) async {
+    final g = await controller(tester, {'v2.titleSeen': true});
+    final i = campaign.indexWhere((s) => s.gradeMax > 0);
+    final stage = campaign[i];
+    g.start(i);
+    closeCards(g);
+    applyPlan(g, g.level.plan!);
+    holdRelease(g);
+    untilJudged(g);
+    expect(g.state, PlayState.win);
+    g.restart();
+    expect([g.levelIdx, g.state], [i, PlayState.play]);
+    expect([g.store.isCleared(stage), g.store.isPerfect(stage)], [true, true]);
+    final now = DateTime(2026, 10, 2, 9);
+    g.startDaily(now: now);
+    final day = g.store.exportBackup()['dailyDay'];
+    applyPlan(g, g.level.plan!);
+    holdRelease(g);
+    untilJudged(g);
+    expect(g.state, PlayState.win);
+    g.restart();
+    expect(g.store.exportBackup()['dailyDay'], isNot(day), reason: '오늘의 봉인 첫 판이 기록됐다');
+    expect(g.store.exportBackup()['dailyCleared'], 1);
+    await tester.pump(const Duration(seconds: 1));
+  });
+
+  testWidgets('본편 판은 등급이 없다: 첫 해방에 풀어도 완벽이 아니고 눈금도 없다', (tester) async {
+    final g = await controller(tester, {'v2.titleSeen': true});
+    final i = campaign.indexWhere((s) => s.phase == Phase.learn && s.level.plan!.cuts.isNotEmpty);
+    g.start(i);
+    closeCards(g);
+    expect(g.gradeMax, 0);
+    applyPlan(g, g.level.plan!);
+    holdRelease(g);
+    untilJudged(g);
+    expect(g.state, PlayState.win);
+    expect(g.winPerfect, false);
+    await tester.pump(const Duration(seconds: 1));
+  });
+
+  testWidgets('오늘의 봉인에는 등급이 없다', (tester) async {
+    final g = await controller(tester, {'v2.titleSeen': true});
+    g.startDaily(now: DateTime(2026, 10, 2, 9));
+    expect(g.gradeMax, 0);
+    applyPlan(g, g.level.plan!);
+    holdRelease(g);
+    untilJudged(g);
+    expect(g.state, PlayState.win);
+    expect(g.winPerfect, false);
+    await tester.pump(const Duration(seconds: 1));
   });
 
   testWidgets('해방한 뒤에는 끊은 선을 되돌릴 수 없다', (tester) async {
@@ -138,7 +362,7 @@ void main() {
     expect(g.state, PlayState.play);
     expect(g.released, false, reason: '다시 준비 단계');
     expect(g.world.off[g.world.baseLines + plan.links.first], false, reason: '이은 선은 그대로');
-    // 나머지를 두고 다시 해방 → 풀리지만 완벽은 아니다
+    // 나머지를 두고 다시 해방 → 풀린다 (본편 판이라 완벽은 기록되지 않는다)
     for (final k in plan.cuts) {
       g.world.cutEdge(k);
     }

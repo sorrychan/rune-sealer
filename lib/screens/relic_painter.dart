@@ -12,6 +12,7 @@ import '../game/game_painter.dart' show ink, red;
 ///
 /// 바깥 고리가 곧 진행도다. [mark] 자리(다음 유물이 열리는 지점)에 작은 눈금을 긋고,
 /// 침식 면이 열렸으면 그 바깥에 붉은 기가 도는 얇은 고리를 하나 더 두른다.
+/// 등급 판이 있으면 고리 아래쪽에 판 수만큼 작은 마름모를 박고, 완벽으로 푼 만큼 채운다.
 class RelicPainter extends CustomPainter {
   final Color accent;
   final bool open, opened;
@@ -30,6 +31,9 @@ class RelicPainter extends CustomPainter {
 
   /// 전체 불투명도 배율 (회로 화면의 배경으로 쓸 때 낮춘다).
   final double dim;
+
+  /// 완벽으로 푼 등급 판 수와 등급 판 수. [fullTotal]이 0이면 그리지 않는다.
+  final int full, fullTotal;
   const RelicPainter({
     required this.accent,
     required this.open,
@@ -41,6 +45,8 @@ class RelicPainter extends CustomPainter {
     this.erodeDraw = 1,
     this.erodeGlow = 0,
     this.dim = 1,
+    this.full = 0,
+    this.fullTotal = 0,
   });
 
   @override
@@ -101,6 +107,38 @@ class RelicPainter extends CustomPainter {
             ..strokeCap = StrokeCap.round
             ..color = (reached ? accent : ink).withAlpha(((reached ? 255 : 120) * dim).round()));
     }
+    // 등급 판: 고리 아래쪽 가운데에 호를 따라 늘어선 작은 마름모. 왼쪽부터 완벽으로 푼 만큼 채운다.
+    if (open && fullTotal > 0) {
+      const gap = 9 * math.pi / 180;
+      final h = rr * 0.045 / math.sqrt2; // 한 변이 고리 반지름의 0.045인 마름모의 반대각선
+      for (var k = 0; k < fullTotal; k++) {
+        // 화면 좌표에서는 각이 클수록 왼쪽이라, 앞 칸일수록 각이 크다
+        final an = math.pi / 2 + ((fullTotal - 1) / 2 - k) * gap;
+        final d = Offset(math.cos(an), math.sin(an));
+        final m = c + d * rr;
+        // 고리의 접선·법선에 맞춰 돌려 놓는다
+        final t = Offset(-d.dy, d.dx);
+        final gem = Path()
+          ..moveTo(m.dx + d.dx * h, m.dy + d.dy * h)
+          ..lineTo(m.dx + t.dx * h, m.dy + t.dy * h)
+          ..lineTo(m.dx - d.dx * h, m.dy - d.dy * h)
+          ..lineTo(m.dx - t.dx * h, m.dy - t.dy * h)
+          ..close();
+        if (k < full) {
+          canvas.drawPath(gem, Paint()..color = accent.withAlpha((255 * dim).round()));
+        } else {
+          // 빈 칸: 고리 선이 비치지 않게 바탕을 깔고 테두리만
+          canvas.drawPath(gem, Paint()..color = const Color(0xFF15111F).withAlpha((255 * dim).round()));
+          canvas.drawPath(
+              gem,
+              Paint()
+                ..style = PaintingStyle.stroke
+                ..strokeWidth = 1
+                ..strokeJoin = StrokeJoin.round
+                ..color = accent.withAlpha((255 * 0.3 * dim).round()));
+        }
+      }
+    }
     // 침식 고리: 바깥쪽 얇은 붉은 고리
     if (open && erode >= 0 && erodeDraw > 0) {
       final er = Rect.fromCircle(center: c, radius: rr + 9);
@@ -136,5 +174,7 @@ class RelicPainter extends CustomPainter {
       old.erode != erode ||
       old.erodeDraw != erodeDraw ||
       old.erodeGlow != erodeGlow ||
-      old.dim != dim;
+      old.dim != dim ||
+      old.full != full ||
+      old.fullTotal != fullTotal;
 }

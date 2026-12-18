@@ -37,6 +37,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   final a = campaign.firstWhere((s) => s.phase == Phase.learn);
   final b = campaign.firstWhere((s) => s.phase == Phase.mix);
+  final d = campaign.firstWhere((s) => s.gradeMax > 0);
   const tick = Duration(milliseconds: 40);
 
   Future<ProgressStore> open(Map<String, Object> saved) async {
@@ -48,13 +49,13 @@ void main() {
 
   test('기기 기록이 비어 있으면 서버 기록으로 돌아오고, 다시 올리지는 않는다', () async {
     final src = await open({});
-    src.markCleared(a, perfect: true);
+    src.markCleared(d, perfect: true);
     final server = _FakeBackup()..doc = src.exportBackup();
 
     final s = await open({});
     final sync = BackupSync(s, server);
     await sync.start();
-    expect(s.isPerfect(a), true);
+    expect(s.isPerfect(d), true);
     expect(server.loads, 1);
     expect(server.saves, 0);
     sync.stop();
@@ -83,11 +84,11 @@ void main() {
     await sync.start();
     expect(server.saves, 0);
     s.markCleared(a, perfect: false);
-    s.markCleared(b, perfect: true);
+    s.markCleared(d, perfect: true);
     await Future<void>.delayed(tick);
     expect(server.saves, 1);
-    expect(server.doc!['cleared'], unorderedEquals([a.key, b.key]));
-    expect(server.doc!['perfect'], [b.key]);
+    expect(server.doc!['cleared'], unorderedEquals([a.key, d.key]));
+    expect(server.doc!['perfect'], [d.key]);
     expect(s.backupDirty, false);
     sync.stop();
   });

@@ -11,6 +11,7 @@ import 'dart:ui' show Offset;
 import 'package:flutter/foundation.dart';
 
 import '../app/progress_store.dart';
+import '../core/v2/grade.dart';
 import '../core/v2/hint.dart';
 import '../core/v2/level.dart';
 import '../core/v2/world.dart';
@@ -74,6 +75,12 @@ class GameController extends ChangeNotifier implements WorldFx {
 
   /// 남은 시도 눈금을 보여 주는 남은 시간(초).
   double attemptShowT = 0;
+
+  /// 이 판에서 깰 수 있는 봉인 룬의 최대치. 등급 판(심화 해독)이 아니면 0 (오늘의 봉인도 0).
+  int gradeMax = 0;
+
+  /// 지금 깨져 있는 봉인 룬 수 (HUD 눈금). 연쇄 중에 굴절로 다시 봉인되면 줄어든다.
+  int get sealsBroken => world.brokenSeals;
 
   // ── 레이아웃 (픽셀) ──
   double width = 0, height = 0, boardSize = 0, ox = 0, oy = 0;
@@ -144,11 +151,8 @@ class GameController extends ChangeNotifier implements WorldFx {
   int orbSlot = 0;
   double orbShown = 0;
 
-  /// 이 판에 들어온 뒤 3단계 힌트를 보지 않았는가, 실패한 해방 수 (완벽 해독 조건).
-  bool _noExactHint = true;
-  int _failsHere = 0;
-
-  /// 방금 푼 판이 완벽 해독인가.
+  /// 방금 푼 판이 완벽인가: 등급 판에서 3단계 힌트 없이 봉인 룬을 최대치([gradeMax])만큼 깼다. 등급 판이 아니면 늘 false.
+  /// 3단계 힌트를 봤는지는 저장소가 판별로 기억한다 (나갔다 들어와도 남고, 그 판을 풀면 지워진다). 실패한 해방은 완벽과 무관하다.
   bool winPerfect = false;
 
   // ── 힌트 ──
@@ -220,8 +224,6 @@ class GameController extends ChangeNotifier implements WorldFx {
 
   void _enter(int i) {
     _exited = false;
-    _noExactHint = true;
-    _failsHere = 0;
     _lastFailed = false;
     load(i);
   }
@@ -241,6 +243,7 @@ class GameController extends ChangeNotifier implements WorldFx {
     attemptsMax = ProgressStore.attemptsMax(stage);
     attemptsLeft = store.attemptsLeft(stage);
     attemptShowT = attemptsMax > 0 && attemptsLeft < attemptsMax ? 2.5 : 0;
+    gradeMax = isDaily ? 0 : stage.gradeMax;
     _resetGestures();
     _clearHint();
     _ringHit.clear();
@@ -330,14 +333,11 @@ class GameController extends ChangeNotifier implements WorldFx {
     notifyListeners();
   }
 
-  /// 클리어 연출이 끝난 뒤: 기록하고 다음 판 또는 다른 화면으로.
+  /// 클리어 연출이 끝난 뒤: 다음 판 또는 다른 화면으로. 기록은 풀린 순간([_win])에 이미 했다.
   void _afterWin() {
     final st = stage;
-    _noExactHint = true;
-    _failsHere = 0;
     if (isDaily) {
       // 오늘의 봉인: 세 판을 이어서 풀고, 마지막 판 뒤에 타이틀로 돌아간다
-      store.markDailyCleared(_dailyDay, levelIdx);
       final cb = onChapterEnd;
       if (levelIdx + 1 < stages.length || cb == null) {
         load((levelIdx + 1) % stages.length);
@@ -347,7 +347,6 @@ class GameController extends ChangeNotifier implements WorldFx {
       }
       return;
     }
-    store.markCleared(st, perfect: winPerfect);
     if (store.erodeRevealPending.isNotEmpty) {
       final cb = onErodeReveal;
       if (cb != null) {
@@ -780,7 +779,7 @@ class GameController extends ChangeNotifier implements WorldFx {
     if (!canHint) return;
     if (hintMove != null) {
       if (hintLevel < maxHintLevel) hintLevel++;
-      if (hintLevel >= maxHintLevel) _noExactHint = false; // 정확한 한 수를 본 판은 완벽이 아니다
+      if (hintLevel >= maxHintLevel && !isDaily) store.markExactHint(stage); // 정확한 한 수를 본 판은 풀 때까지 완벽이 아니다
       idleT = 0;
       Sfx.play(SfxEvent.hint);
       notifyListeners();
@@ -979,7 +978,6 @@ class GameController extends ChangeNotifier implements WorldFx {
     failFlash = 1;
     shakeT = 0.3;
     _lastFailed = true;
-    _failsHere++;
     _resetGestures();
     // 시도 소모. 도입 판은 무제한.
     if (attemptsMax > 0) {
@@ -1005,7 +1003,13 @@ class GameController extends ChangeNotifier implements WorldFx {
   }
 
   void _win() {
-    winPerfect = _noExactHint && _failsHere == 0;
+    winPerfect = isFullClear(gradeMax: gradeMax, brokenSeals: world.brokenSeals, sawExactHint: store.sawExactHint(stage));
+    // 기록은 풀린 순간에 한다 (연출 중에 다시 하기·나가기를 해도 남는다)
+    if (isDaily) {
+      store.markDailyCleared(_dailyDay, levelIdx);
+    } else {
+      store.markCleared(stage, perfect: winPerfect);
+    }
     state = PlayState.win;
     stateT = 0;
     winRing = 0.001;

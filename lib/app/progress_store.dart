@@ -24,14 +24,31 @@ class ProgressStore extends ChangeNotifier {
 
   final Set<String> _cleared = {};
 
-  /// 완벽 해독: 그 판에 들어와 첫 해방에 푼 판 (3단계 힌트를 보지 않고). 한 번 얻으면 지워지지 않는다.
+  /// 완벽 해독: 등급 판(심화 해독)에서 깰 수 있는 봉인 룬을 최대로 깬 판. 한 번 얻으면 지워지지 않는다.
   final Set<String> _perfect = {};
+
+  /// 3단계 힌트(정확한 한 수)를 본 뒤 아직 풀지 않은 판. 이 판은 풀어도 완벽이 아니다. 풀면 빠진다.
+  /// 기기에만 둔다 (백업에 넣지 않는다).
+  final Set<String> _exactHint = {};
 
   /// 판별 누적 실패 수와, 이번 시도 묶음에서 쓴 시도 수, 닫힌 판의 열리는 시각(ms).
   final Map<String, int> _fails = {}, _attemptsUsed = {}, _lockedUntil = {};
 
   /// 시도를 다 쓰면 판이 닫혀 있는 시간.
-  static const cooldown = Duration(minutes: 3);
+  static const cooldown = Duration(minutes: 2);
+
+  /// 완벽 기록의 뜻이 바뀔 때마다 올린다. 기기의 값('v2.gradeVersion')이 이보다 작으면 예전 뜻의 완벽 기록을 버린다.
+  /// 2까지는 "첫 해방에 푼 판"이었다. 올릴 때는 [_backupVersion]도 함께 올린다 (안 올리면 서버의 예전 완벽이 되돌아온다).
+  static const _gradeVersion = 3;
+
+  /// 서버 백업 문서의 버전. 1의 perfect 는 예전 뜻이라 합치지 않는다.
+  static const _backupVersion = 2;
+
+  /// 등급 판의 키. 완벽 기록은 이 판들에만 붙는다.
+  static final Set<String> _gradeKeys = {
+    for (final s in campaign)
+      if (s.gradeMax > 0) s.key,
+  };
 
   final List<String> seenCards = [];
 
@@ -65,7 +82,14 @@ class ProgressStore extends ChangeNotifier {
   Future<void> init() async {
     final p = _prefs = await SharedPreferences.getInstance();
     _cleared.addAll(p.getStringList('v2.cleared') ?? const []);
-    _perfect.addAll(p.getStringList('v2.perfect') ?? const []);
+    if ((p.getInt('v2.gradeVersion') ?? 0) < _gradeVersion) {
+      // 예전 뜻의 완벽 기록은 버린다. 올릴 것으로 치지는 않는다 (새 기기에서 서버 기록을 받는 길을 막지 않게)
+      await p.remove('v2.perfect');
+      await p.setInt('v2.gradeVersion', _gradeVersion);
+    }
+    // 등급 판의 키만 받는다 (다시 구워 등급 판에서 빠진 판, 예전 빌드가 쓴 기록을 거른다)
+    _perfect.addAll((p.getStringList('v2.perfect') ?? const []).where(_gradeKeys.contains));
+    _exactHint.addAll(p.getStringList('v2.exactHint') ?? const []);
     _fails.addAll(_readMap(p.getStringList('v2.fails')));
     _attemptsUsed.addAll(_readMap(p.getStringList('v2.attempts')));
     _lockedUntil.addAll(_readMap(p.getStringList('v2.locks')));
@@ -109,10 +133,12 @@ class ProgressStore extends ChangeNotifier {
   bool isCleared(StageRef s) => _cleared.contains(s.key);
   bool isPerfect(StageRef s) => _perfect.contains(s.key);
 
+  /// 판을 풀었다. [perfect]는 등급 판에서만 기록한다 (본편에는 완벽이 없다).
   void markCleared(StageRef s, {required bool perfect}) {
     var changed = _cleared.add(s.key);
-    if (perfect) changed = _perfect.add(s.key) || changed;
-    // 풀었으니 시도 묶음과 잠금은 지운다
+    if (perfect && s.gradeMax > 0) changed = _perfect.add(s.key) || changed;
+    // 풀었으니 힌트를 본 표시와 시도 묶음, 잠금은 지운다
+    if (_exactHint.remove(s.key)) _prefs?.setStringList('v2.exactHint', _exactHint.toList());
     _attemptsUsed.remove(s.key);
     _lockedUntil.remove(s.key);
     _saveMap('v2.attempts', _attemptsUsed);
@@ -241,14 +267,11 @@ class ProgressStore extends ChangeNotifier {
     return n;
   }
 
-  int perfectIn(int chapterId, [Face face = Face.front]) {
-    final (a, b) = chapterRange(chapterId, face);
-    var n = 0;
-    for (var i = a; i < b; i++) {
-      if (isPerfect(campaign[i])) n++;
-    }
-    return n;
-  }
+  /// 그 유물의 등급 판 중 완벽인 수.
+  int fullIn(int chapterId) => gradeStages(chapterId).where((i) => isPerfect(campaign[i])).length;
+
+  /// 그 유물의 등급 판 수.
+  int gradeTotal(int chapterId) => gradeStages(chapterId).length;
 
   /// 유물에서 다음에 풀 자리: 본편의 아직 안 푼 첫 판, 본편을 다 풀었으면 열린 심화 해독, 그것도 없으면 첫 판.
   int resumeIndex(int chapterId, [Face face = Face.front]) {
@@ -287,6 +310,13 @@ class ProgressStore extends ChangeNotifier {
   }
 
   // ── 힌트 ──
+  /// 이 판에서 3단계 힌트를 봤고 그 뒤로 아직 풀지 않았는가.
+  bool sawExactHint(StageRef s) => _exactHint.contains(s.key);
+
+  void markExactHint(StageRef s) {
+    if (_exactHint.add(s.key)) _prefs?.setStringList('v2.exactHint', _exactHint.toList());
+  }
+
   void addHintUse(String key) {
     hintUses[key] = (hintUses[key] ?? 0) + 1;
     _saveMap('v2.hints', hintUses);
@@ -366,12 +396,14 @@ class ProgressStore extends ChangeNotifier {
       final k = campaign[i].key;
       _cleared.remove(k);
       _perfect.remove(k);
+      _exactHint.remove(k);
       _fails.remove(k);
       _attemptsUsed.remove(k);
       _lockedUntil.remove(k);
     }
     _prefs?.setStringList('v2.cleared', _cleared.toList());
     _prefs?.setStringList('v2.perfect', _perfect.toList());
+    _prefs?.setStringList('v2.exactHint', _exactHint.toList());
     _saveMap('v2.fails', _fails);
     _saveMap('v2.attempts', _attemptsUsed);
     _saveMap('v2.locks', _lockedUntil);
@@ -384,6 +416,7 @@ class ProgressStore extends ChangeNotifier {
   Future<void> resetProgress() async {
     _cleared.clear();
     _perfect.clear();
+    _exactHint.clear();
     _fails.clear();
     _attemptsUsed.clear();
     _lockedUntil.clear();
@@ -396,6 +429,7 @@ class ProgressStore extends ChangeNotifier {
     if (p != null) {
       await p.remove('v2.cleared');
       await p.remove('v2.perfect');
+      await p.remove('v2.exactHint');
       await p.remove('v2.fails');
       await p.remove('v2.attempts');
       await p.remove('v2.locks');
@@ -428,7 +462,7 @@ class ProgressStore extends ChangeNotifier {
 
   /// 서버에 올리는 진행 기록. 시도·잠금·마지막 판·설정은 기기에만 둔다.
   Map<String, Object?> exportBackup() => {
-        'v': 1,
+        'v': _backupVersion,
         'cleared': _cleared.toList()..sort(),
         'perfect': _perfect.toList()..sort(),
         'seen': [...seenCards],
@@ -441,6 +475,7 @@ class ProgressStore extends ChangeNotifier {
 
   /// 서버 기록을 기기 기록에 합친다. 줄어드는 것은 없다(목록은 합집합, 횟수는 큰 값, 오늘의 봉인은 늦은 날).
   /// 모르는 값·형이 다른 값은 건너뛴다. 기기 기록이 바뀌었으면 true.
+  /// 완벽은 버전 2 문서에서만, 등급 판의 것만 받는다 (버전 1의 완벽은 예전 뜻이다).
   bool mergeBackup(Map<String, Object?> data) {
     Iterable<String> strings(Object? v) => v is List ? v.whereType<String>() : const <String>[];
     Map<String, int> counts(Object? v) => {
@@ -463,8 +498,10 @@ class ProgressStore extends ChangeNotifier {
     for (final k in strings(data['cleared'])) {
       changed = _cleared.add(k) || changed;
     }
-    for (final k in strings(data['perfect'])) {
-      changed = _perfect.add(k) || changed;
+    if (data['v'] == _backupVersion) {
+      for (final k in strings(data['perfect'])) {
+        if (_gradeKeys.contains(k)) changed = _perfect.add(k) || changed;
+      }
     }
     for (final k in strings(data['seen'])) {
       if (!seenCards.contains(k)) {

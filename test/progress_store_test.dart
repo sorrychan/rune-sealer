@@ -10,6 +10,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   final a = campaign.firstWhere((s) => s.phase == Phase.learn);
   final b = campaign.firstWhere((s) => s.phase == Phase.mix);
+  final d = campaign.firstWhere((s) => s.gradeMax > 0);
 
   Future<ProgressStore> open(Map<String, Object> saved) async {
     SharedPreferences.setMockInitialValues(saved);
@@ -46,20 +47,50 @@ void main() {
     expect(again.volume, 0.35);
   });
 
-  test('클리어·완벽은 v2 키에 저장되고, 완벽은 한 번 얻으면 지워지지 않는다', () async {
+  test('완벽은 등급 판에만 기록되고, 한 번 얻으면 지워지지 않는다', () async {
     final s = await open({});
-    s.markCleared(a, perfect: false);
-    expect(s.isCleared(a), true);
-    expect(s.isPerfect(a), false);
     s.markCleared(a, perfect: true);
-    s.markCleared(a, perfect: false);
-    expect(s.isPerfect(a), true);
+    expect([s.isCleared(a), s.isPerfect(a)], [true, false], reason: '본편에는 완벽이 없다');
+    s.markCleared(d, perfect: false);
+    expect(s.isPerfect(d), false);
+    s.markCleared(d, perfect: true);
+    s.markCleared(d, perfect: false);
+    expect(s.isPerfect(d), true);
     final p = await SharedPreferences.getInstance();
-    expect(p.getStringList('v2.cleared'), [a.key]);
-    expect(p.getStringList('v2.perfect'), [a.key]);
-    expect(p.containsKey('cleared'), false);
-    final again = await open({'v2.cleared': p.getStringList('v2.cleared')!, 'v2.perfect': p.getStringList('v2.perfect')!});
-    expect(again.isPerfect(a), true, reason: '다시 열어도 남는다');
+    expect(p.getStringList('v2.perfect'), [d.key]);
+    expect([s.fullIn(d.chapter.id), s.gradeTotal(d.chapter.id)], [1, 6]);
+  });
+
+  test('예전 뜻의 완벽 기록은 버린다 (기기·서버)', () async {
+    final s = await open({'v2.cleared': [a.key, d.key], 'v2.perfect': [a.key, d.key]});
+    expect([s.isCleared(d), s.isPerfect(d), s.isPerfect(a)], [true, false, false]);
+    final p = await SharedPreferences.getInstance();
+    expect(p.getInt('v2.gradeVersion'), 3);
+    expect(p.getStringList('v2.perfect') ?? const [], isEmpty);
+    s.mergeBackup({'v': 1, 'cleared': [d.key], 'perfect': [d.key]});
+    expect(s.isPerfect(d), false, reason: 'v1 백업의 완벽은 예전 뜻이다');
+    s.mergeBackup({'perfect': [d.key]});
+    s.mergeBackup({'v': '2', 'perfect': [d.key]});
+    expect(s.isPerfect(d), false, reason: '버전이 없거나 형이 다른 백업의 완벽도 받지 않는다');
+    s.mergeBackup({'v': 2, 'perfect': [d.key, a.key, 'nope']});
+    expect([s.isPerfect(d), s.isPerfect(a)], [true, false]);
+    expect(s.exportBackup()['v'], 2);
+    final again = await open({'v2.gradeVersion': 3, 'v2.perfect': [d.key, a.key]});
+    expect([again.isPerfect(d), again.isPerfect(a)], [true, false], reason: '새 기록은 다시 열어도 남는다. 등급 판이 아닌 키는 거른다');
+  });
+
+  test('이미 푼 판도 시도 제한은 같고, 닫히는 시간은 2분이다. 닫혀도 기록은 남는다', () async {
+    final s = await open({});
+    expect(ProgressStore.cooldown, const Duration(minutes: 2));
+    s.markCleared(d, perfect: true);
+    expect(s.attemptsLeft(d), 4);
+    for (var i = 0; i < 3; i++) {
+      expect(s.recordFail(d), false);
+    }
+    expect(s.recordFail(d), true, reason: '네 번째 실패에 닫힌다');
+    expect([s.isLocked(d), s.isCleared(d), s.isPerfect(d)], [true, true, true]);
+    s.unlockNow(d);
+    expect([s.isLocked(d), s.isCleared(d), s.isPerfect(d), s.attemptsLeft(d)], [false, true, true, 4], reason: '다시 열려도 기록은 남는다');
   });
 
   test('실패마다 시도가 줄고, 다 쓰면 판이 잠시 닫힌다. 풀면 시도·잠금이 지워진다', () async {
@@ -140,7 +171,7 @@ void main() {
 
   test('백업: 내보낸 기록을 빈 기기에 합치면 진행이 돌아오고, 기기에도 저장된다', () async {
     final s = await open({});
-    s.markCleared(a, perfect: true);
+    s.markCleared(d, perfect: true);
     s.markCleared(b, perfect: false);
     s.recordFail(b);
     s.markSeen('cut');
@@ -151,8 +182,8 @@ void main() {
 
     final fresh = await open({});
     expect(fresh.mergeBackup(data), true);
-    expect(fresh.isCleared(a), true);
-    expect(fresh.isPerfect(a), true);
+    expect(fresh.isCleared(d), true);
+    expect(fresh.isPerfect(d), true);
     expect(fresh.isCleared(b), true);
     expect(fresh.isPerfect(b), false);
     expect(fresh.failsOf(b), 1);
@@ -165,13 +196,13 @@ void main() {
 
     final again = ProgressStore();
     await again.init();
-    expect(again.isPerfect(a), true);
+    expect(again.isPerfect(d), true);
     expect(again.dailyCleared(274), 2);
   });
 
   test('백업: 합쳐도 기기 기록은 줄지 않고, 형이 다른 값은 건너뛴다', () async {
     final s = await open({});
-    s.markCleared(a, perfect: true);
+    s.markCleared(d, perfect: true);
     s.markDailyCleared(275, 0);
     final changed = s.mergeBackup({
       'cleared': [b.key, 3],
@@ -182,8 +213,8 @@ void main() {
       'dailyCleared': 3,
     });
     expect(changed, true);
-    expect(s.isCleared(a), true);
-    expect(s.isPerfect(a), true);
+    expect(s.isCleared(d), true);
+    expect(s.isPerfect(d), true);
     expect(s.isCleared(b), true);
     expect(s.hintUses, isEmpty);
     expect(s.dailyCleared(275), 1, reason: '더 이른 날의 기록이 오늘 기록을 덮지 않는다');

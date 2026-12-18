@@ -279,6 +279,8 @@ class _RelicPage extends StatelessWidget {
                         erode: hasErode ? store.clearedIn(chapter.id, Face.erode) / (eb - ea) : -1,
                         erodeDraw: ringDraw ?? 1,
                         erodeGlow: ringGlow,
+                        full: store.fullIn(chapter.id),
+                        fullTotal: store.gradeTotal(chapter.id),
                       ),
                     ),
                     // 뒷면: 회로 화면의 침식 면과 같은 그림

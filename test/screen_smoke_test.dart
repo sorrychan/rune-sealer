@@ -12,6 +12,9 @@ import 'package:rune_seal/game/rule_demo.dart';
 import 'package:rune_seal/levels/campaign.dart';
 import 'package:rune_seal/levels/daily.dart';
 import 'package:rune_seal/levels/mechanics.dart';
+import 'package:rune_seal/screens/relic_painter.dart';
+import 'package:rune_seal/screens/relic_select_screen.dart';
+import 'package:rune_seal/screens/stage_select_screen.dart';
 import 'package:rune_seal/screens/title_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -143,6 +146,84 @@ void main() {
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
   });
+
+  test('유물 그림은 달성 수가 바뀌면 다시 그린다', () {
+    RelicPainter p(int full) => RelicPainter(accent: const Color(0xFFE6C88C), open: true, opened: true, progress: 0.5, sides: 5, full: full, fullTotal: 6);
+    expect(p(1).shouldRepaint(p(0)), true);
+    expect(p(1).shouldRepaint(p(1)), false);
+  });
+
+  // 등급 판 하나를 완벽으로 기록했을 때와 아닐 때, 두 화면을 그려 본다.
+  for (final withFull in [false, true]) {
+    final tag = withFull ? '등급 판 하나가 완벽' : '기록 없음';
+
+    testWidgets('유물 선택 화면: $tag — 앞면 유물 그림에 달성 수가 넘어간다', (tester) async {
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      SharedPreferences.setMockInitialValues({'v2.titleSeen': true});
+      final store = ProgressStore();
+      await tester.runAsync(store.init);
+      final atlas = (await tester.runAsync(GlowAtlas.build))!;
+      final g = GameController(atlas, store);
+      final id = chapters.first.id;
+      if (withFull) store.markCleared(campaign[gradeStages(id).first], perfect: true);
+      await tester.pumpWidget(MaterialApp(home: RelicSelectScreen(controller: g)));
+      await frames(tester, 5);
+      final relics = tester
+          .widgetList<CustomPaint>(find.byType(CustomPaint))
+          .map((w) => w.painter)
+          .whereType<RelicPainter>()
+          .toList();
+      expect(relics, isNotEmpty);
+      // 유물마다 등급 판 수가 그대로 넘어가고, 채워진 칸은 완벽으로 기록한 판 수다
+      expect(relics.every((p) => p.fullTotal == store.gradeTotal(id)), true);
+      expect(store.gradeTotal(id), greaterThan(0));
+      expect(relics.where((p) => p.full == 1).length, withFull ? 1 : 0);
+      expect(relics.where((p) => p.full == 0).length, relics.length - (withFull ? 1 : 0));
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 1));
+    });
+
+    testWidgets('회로 화면: $tag — 등급 판만 표시가 붙고, 접근성 이름에 완벽이 나온다', (tester) async {
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      SharedPreferences.setMockInitialValues({'v2.titleSeen': true});
+      final store = ProgressStore();
+      await tester.runAsync(store.init);
+      final atlas = (await tester.runAsync(GlowAtlas.build))!;
+      final g = GameController(atlas, store);
+      final id = chapters.first.id;
+      final (a, b) = chapterRange(id);
+      final grades = gradeStages(id);
+      // 본편을 다 풀어 심화 해독 곁가지를 모두 연다
+      for (var i = a; i < b; i++) {
+        if (campaign[i].phase.isMain) store.markCleared(campaign[i], perfect: true);
+      }
+      store.markCleared(campaign[grades.last], perfect: false);
+      if (withFull) store.markCleared(campaign[grades.first], perfect: true);
+      await tester.pumpWidget(MaterialApp(home: StageSelectScreen(controller: g, chapterId: id)));
+      await frames(tester, 5);
+      Finder named(String label) => find.byWidgetPredicate((w) => w is Semantics && w.properties.label == label);
+      final first = grades.first - a + 1, last = grades.last - a + 1;
+      expect(named('심화 해독 $first번 판${withFull ? ', 완료, 완벽' : ''}'), findsOneWidget);
+      // 풀기만 한 등급 판과 본편 판에는 완벽이 붙지 않는다
+      expect(named('심화 해독 $last번 판, 완료'), findsOneWidget);
+      expect(named('1번 판, 완료'), findsOneWidget);
+      // 판 그림: 등급 표시는 등급 판에만, 채운 별은 완벽인 판에만
+      final nodes = tester
+          .widgetList<CustomPaint>(find.byType(CustomPaint))
+          .map((w) => w.painter)
+          .where((p) => p.runtimeType.toString() == '_NodePainter')
+          .cast<dynamic>()
+          .toList();
+      expect(nodes.length, b - a);
+      expect(nodes.where((p) => p.graded as bool).length, grades.length);
+      expect(nodes.where((p) => p.perfect as bool).length, withFull ? 1 : 0);
+      expect(nodes.every((p) => (p.graded as bool) || !(p.perfect as bool)), true);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 1));
+    });
+  }
 
   testWidgets('타이틀: 오늘의 봉인(작은 해)은 캠페인을 마친 뒤에만 보이고, 누르면 오늘의 첫 판이 열린다', (tester) async {
     await tester.binding.setSurfaceSize(const Size(390, 844));
