@@ -42,9 +42,16 @@ def level(nodes, edges, slots, sources, core, need, cuts, links, shells, plan=No
 
 
 def baked(r, index, indent='  '):
-    """구운 판 하나 → BakedStage(...) 리터럴."""
+    """구운 판 하나 → BakedStage(...) 리터럴. 등급 판(maxSeals > 0)의 plan 은 최대치 풀이(fullSet), 그 밖의 판은 최소 해."""
+    mx = r.get('maxSeals', 0)
+    if mx > 0:
+        f = r['fullSet']
+        plan = (f['cuts'], f['links'], f['shells'], [v for p in f['launches'] for v in p])
+    else:
+        plan = (r['cutSet'], r['linkSet'], r['shellSet'], [v for p in r['launches'] for v in p])
     lv = level(r['nodes'], r['edges'], r['slots'], r['sources'], r['core'], r['need'], r['cuts'], r['links'], r['shells'],
-               (r['cutSet'], r['linkSet'], r['shellSet'], [v for p in r['launches'] for v in p]), indent=indent + '    ')
+               plan, indent=indent + '    ')
+    grade = f"\n{indent}  maxSeals: {mx}," if mx > 0 else ''
     return f"""{indent}BakedStage(
 {indent}  chapterId: {r['relic']},
 {indent}  phase: {PHASE[r['tier']]},
@@ -53,7 +60,7 @@ def baked(r, index, indent='  '):
 {indent}  density: {r['dens']:.4f},
 {indent}  pattern: '{r['group']}',
 {indent}  nodeOrbit: {r['norb']},
-{indent}  lineOrbit: {r['eorb'] + r['sorb']},
+{indent}  lineOrbit: {r['eorb'] + r['sorb']},{grade}
 {indent}  level: Level(
 {lv}
 {indent}  ),
@@ -81,6 +88,9 @@ class BakedStage {
   /// 대칭 궤도 번호. 룬별, 선별(처음 선 뒤에 점선 자리). 같은 번호끼리는 대칭으로 서로 겹치는 자리 (힌트 2단계).
   final List<int> nodeOrbit, lineOrbit;
 
+  /// 이 판에서 깰 수 있는 봉인 룬의 최대치. 0이면 등급이 없는 판. 등급 판의 level.plan 은 최대치 풀이다.
+  final int maxSeals;
+
   const BakedStage({
     required this.chapterId,
     required this.phase,
@@ -91,6 +101,7 @@ class BakedStage {
     required this.pattern,
     required this.nodeOrbit,
     required this.lineOrbit,
+    this.maxSeals = 0,
   });
 }
 

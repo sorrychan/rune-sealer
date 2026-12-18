@@ -411,4 +411,15 @@ class World {
   bool get finished => released && (failed || queue.isEmpty);
 
   bool get solved => released && !failed && queue.isEmpty && got >= level.need;
+
+  /// 지금 깨져 있는 봉인 룬 수 (등급용). 연쇄가 멎은 뒤에 읽는다.
+  /// 원래 종류가 봉인인 룬만 센다([typeOf]가 아니다): 정화로 봉인이 된 저주는 세지 않고,
+  /// 굴절로 다시 봉인된 룬은 깨진 것이 아니다.
+  int get brokenSeals {
+    var c = 0;
+    for (var i = 0; i < broken.length; i++) {
+      if (level.nodes[i].type == RuneType.seal && broken[i]) c++;
+    }
+    return c;
+  }
 }

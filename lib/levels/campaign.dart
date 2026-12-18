@@ -77,6 +77,9 @@ class StageRef {
         level = b.level.placedAt(chapter.id, stageIndex, b.phase),
         baked = b,
         daily = true;
+
+  /// 이 판에서 깰 수 있는 봉인 룬의 최대치. 0이면 등급이 없는 판(본편, 오늘의 봉인).
+  int get gradeMax => daily ? 0 : (baked?.maxSeals ?? 0);
 }
 
 /// 전체 캠페인을 순서대로 편 목록. 유물 안에서는 본편(도입 → 익히기 → 섞기)이 먼저, 심화 해독이 뒤에 온다.
@@ -115,6 +118,15 @@ final List<StageRef> campaign = () {
     (campaign[i].phase.isMain ? main : deep).add(i);
   }
   return (main, deep);
+}
+
+/// [chapterId] 유물 앞면의 등급 판(심화 해독 중 최대치가 구워진 판) 위치들. 유물마다 6판.
+List<int> gradeStages(int chapterId) {
+  final (a, b) = chapterRange(chapterId);
+  return [
+    for (var i = a; i < b; i++)
+      if (campaign[i].gradeMax > 0) i,
+  ];
 }
 
 /// 뒷면(침식) 판이 있는 유물인가. V2에는 아직 없다.

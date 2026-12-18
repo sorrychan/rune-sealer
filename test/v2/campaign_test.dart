@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:rune_seal/core/v2/level.dart';
 import 'package:rune_seal/core/v2/solver.dart';
 import 'package:rune_seal/core/v2/world.dart';
+import 'package:rune_seal/levels/campaign.dart';
 import 'package:rune_seal/levels/v2/campaign_data.dart';
 import 'package:rune_seal/levels/v2/daily_data.dart';
 
@@ -179,6 +180,30 @@ void main() {
     for (final s in bakedStages) {
       expect(s.nodeOrbit.length, s.level.nodes.length, reason: keyOf(s));
       expect(s.lineOrbit.length, s.level.lineCount, reason: keyOf(s));
+    }
+  });
+
+  test('구운 판은 봉인 룬이 3개 이상이다 (캠페인·오늘의 봉인)', () {
+    for (final s in [...bakedStages, for (final d in dailyDays) ...d]) {
+      expect(s.level.nodes.where((n) => n.isSeal).length, greaterThanOrEqualTo(3), reason: keyOf(s));
+    }
+  });
+
+  test('등급 판은 유물마다 심화 6판이고, 구운 풀이를 재생하면 정확히 최대치만큼 깨진다', () {
+    for (var c = 1; c <= 7; c++) {
+      expect(gradeStages(c).length, 6, reason: 'c$c');
+    }
+    for (final s in bakedStages) {
+      expect(s.maxSeals > 0, s.phase == Phase.deep, reason: keyOf(s));
+      if (s.maxSeals == 0) continue;
+      final w = play(s.level, s.level.plan!);
+      expect([w.solved, w.brokenSeals], [true, s.maxSeals], reason: keyOf(s));
+      expect(s.maxSeals, lessThanOrEqualTo(s.level.nodes.where((n) => n.isSeal).length), reason: keyOf(s));
+    }
+    for (final d in dailyDays) {
+      for (final s in d) {
+        expect(s.maxSeals, 0, reason: '오늘의 봉인에는 등급이 없다');
+      }
     }
   });
 }
