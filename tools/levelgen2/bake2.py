@@ -27,6 +27,9 @@ from rs2 import (Node, Edge, Level, SEAL, SOURCE, CORE, CONDUIT, CURSE, SHIELD, 
                  reachable, solution_set, NON_EMIT)
 from patterns2 import build
 from csolve2 import csolve
+from rs2 import grade_of
+
+MIN_SEALS = 3  # 모든 구운 판의 봉인 룬 최소 개수
 
 COUNTS = dict(learn=8, mix=12, deep=6)
 GROUPS_SMALL = [('mirror', 1), ('dihedral', 2), ('dihedral', 3), ('cyclic', 3), ('dihedral', 4), ('cyclic', 4)]
@@ -376,14 +379,17 @@ def metrics(lv):
                 isolate=isolate_ok(lv), isolateBudget=isolate_budget_ok(lv), dangerOnly=danger_only_ok(lv))
 
 
-def to_json(lv, r, relic, tier, slot, group, sc, dens, attempt, m):
+def to_json(lv, r, relic, tier, slot, group, sc, dens, attempt, m, g=None):
     return dict(relic=relic, tier=tier, slot=slot, group=group, score=sc, dens=dens, attempt=attempt,
                 nodes=[[o.x, o.y, o.type, o.hp, o.path] for o in lv.nodes], edges=[[e.a, e.b, int(e.directed), int(e.cursed)] for e in lv.edges],
                 slots=[list(s) for s in lv.slots], sources=lv.sources, core=lv.core, need=lv.need,
                 cuts=len(r['cuts']), links=len(r['links']), shells=len(r['shells']),
                 cutSet=r['cuts'], linkSet=r['links'], shellSet=r['shells'], launches=r['launches'],
                 good=r['good'], total=r['total'], norb=lv.norb, eorb=lv.eorb, sorb=lv.sorb, metrics=m,
-                capCuts=lv.capCuts, capLinks=lv.capLinks, capShells=lv.capShells)
+                capCuts=lv.capCuts, capLinks=lv.capLinks, capShells=lv.capShells,
+                maxSeals=g['maxSeals'] if g else 0, minSeals=g['minSeals'] if g else 0,
+                fullSet=dict(cuts=g['full']['cuts'], links=g['full']['links'], shells=g['full']['shells'], launches=g['full']['launches']) if g else None,
+                trick=g['trick'] if g else None)
 
 
 def level_of(r):
@@ -403,9 +409,10 @@ def make_one(args):
     lo, hi = cfg['n']
     target = cfg['target']
     late = phase_of(tier, slot) == 'late'
+    graded = tier == 'deep' and not str(salt).startswith('daily')  # 등급 판: 캠페인 심화만
     t0 = time.time()
     cands = []
-    stats = dict(patterns=0, solved=0, noprep=0, shortest=0, paths=0, pathsBudget=0, isolate=0, isolateBudget=0, dangerOnly=0, irrelevant=0, passed=0)
+    stats = dict(patterns=0, solved=0, noprep=0, shortest=0, paths=0, pathsBudget=0, isolate=0, isolateBudget=0, dangerOnly=0, irrelevant=0, passed=0, fewSeals=0, flat=0)
     for attempt in range(ATTEMPTS):
         if time.time() - t0 > (cfg['time'] if cands else cfg['time'] * 3): break
         g, n = cfg['groups'][(slot + attempt) % len(cfg['groups'])]
@@ -413,6 +420,9 @@ def make_one(args):
         if not pat or len(pat['edges']) < len(pat['pts']): continue
         lv = decorate(rng, pat, cfg)
         if not lv: continue
+        if sum(1 for o in lv.nodes if o.type == SEAL) < MIN_SEALS:
+            stats['fewSeals'] += 1
+            continue
         if len(lv.edges) + len(lv.slots) > len(lv.nodes) + cfg['extra']:  # 선(점선 포함)이 너무 많으면 읽기 부담이 크다
             stats['edges'] = stats.get('edges', 0) + 1
             continue
@@ -479,14 +489,25 @@ def make_one(args):
                 else:
                     m = m2
                     stats['ringsStripped'] = stats.get('ringsStripped', 0) + len(stripped)
+            gr = None
+            if graded:
+                gr = grade_of(lv)  # to_json 에 들어가는 판(고리를 벗긴 뒤) 그대로
+                if not gr or gr['maxSeals'] <= gr['minSeals']:
+                    stats['flat'] += 1
+                    for i in stripped: lv.nodes[i].hp = 2
+                    continue
             sc = score(lv, moves, dens)
             stats['passed'] += 1
-            c = to_json(lv, r, relic, tier, slot, f'{g}{n}', sc, dens, attempt, m)
+            c = to_json(lv, r, relic, tier, slot, f'{g}{n}', sc, dens, attempt, m, gr)
             for i in stripped: lv.nodes[i].hp = 2  # 다음 need 는 원래 판에서 다시 본다
             if best is None or abs(sc - target) < abs(best['score'] - target): best = c
         if best: cands.append(best)
         if len(cands) >= 40: break
-    cands.sort(key=lambda c: abs(c['score'] - target))
+    if graded and cands:
+        d0 = min(abs(c['score'] - target) for c in cands)
+        cands.sort(key=lambda c: (abs(c['score'] - target) > d0 + 0.6, c['trick'] is True, abs(c['score'] - target)))
+    else:
+        cands.sort(key=lambda c: abs(c['score'] - target))
     return dict(relic=relic, tier=tier, slot=slot, target=target, cands=cands, stats=stats)
 
 

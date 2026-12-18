@@ -3,7 +3,7 @@ import os, subprocess
 from rs2 import SEAL, SOURCE, CORE, CONDUIT, CURSE, SHIELD, DEFLECT, WARDEN, PURIFIER
 
 TYPE = {SEAL: 0, SOURCE: 1, CORE: 2, CONDUIT: 3, CURSE: 4, SHIELD: 5, DEFLECT: 6, WARDEN: 7, PURIFIER: 8}
-BIN = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'solver2')
+BIN = os.environ.get('RS_SOLVER') or os.path.join(os.path.dirname(os.path.abspath(__file__)), 'solver2')
 
 
 def encode(lv, max_cuts, max_links, max_shells, budget):

@@ -530,3 +530,64 @@ def timing_margin(level, cuts=(), links=(), shells=(), launches=()):
         # 보라 힘이 깨진 룬을 다시 봉인하는 순간 vs 이웃이 그 룬 쪽으로 보낼지 정하는 순간
         if violet and i in sent: m = min(m, min(abs(a - b) for a in violet for b in sent[i]))
     return m
+
+
+# ── 등급: 풀이별 깨지는 봉인 룬 수 ──
+def seal_solutions(level):
+    """예산 크기(level.cuts/links/shells) 준비 조합 × 정화 선택 가운데 풀리는 것마다
+    dict(count, cuts, links, shells, launches). count = 원래 종류가 봉인이고 연쇄가 멎었을 때 깨져 있는 룬 수
+    (정화로 봉인이 된 저주는 세지 않고, 굴절로 다시 봉인된 룬은 깨진 것이 아니다). 순서는 solution_set 과 같다."""
+    out = []
+    for lo in launch_options(level):
+        for cs, ls, ss in _preps(level, level.cuts, level.links, level.shells):
+            w = play(level, cs, ls, ss, lo)
+            if w is None or not w.solved: continue
+            cnt = sum(1 for i, o in enumerate(level.nodes) if o.type == SEAL and w.broken[i])
+            out.append(dict(count=cnt, cuts=list(cs), links=list(ls), shells=list(ss), launches=[list(x) for x in lo]))
+    return out
+
+
+def trick_ok(level, sols):
+    """"저주에 가장 가까이 끊기" 요령이 최대치를 주는가. 끊기가 없는 판(level.cuts == 0)은 None.
+    위험 = 원래 저주·방패 룬 + 붉은 선의 양 끝. 거리 = 처음 선 그래프의 걸음 수(점선 자리 제외),
+    끊은 선은 두 끝 중 가까운 쪽. 풀이마다 끊은 선의 거리 합을 구해 합이 가장 작은 풀이들이 모두 최대치면 True.
+    위험이 하나도 없는 판은 모든 풀이의 합이 같아 전부 최소가 되므로, 전부 최대치여야 True."""
+    if level.cuts <= 0 or not sols: return None
+    n = len(level.nodes)
+    adj = [[] for _ in range(n)]
+    for e in level.edges:
+        adj[e.a].append(e.b)
+        adj[e.b].append(e.a)
+    INF = 10 ** 6
+    dist = [INF] * n
+    q = []
+    for i, o in enumerate(level.nodes):
+        if o.type in (CURSE, SHIELD): dist[i] = 0; q.append(i)
+    for e in level.edges:
+        if e.cursed:
+            for i in (e.a, e.b):
+                if dist[i] != 0: dist[i] = 0; q.append(i)
+    while q:
+        nq = []
+        for i in q:
+            for j in adj[i]:
+                if dist[j] > dist[i] + 1:
+                    dist[j] = dist[i] + 1
+                    nq.append(j)
+        q = nq
+    def cost(s):
+        return sum(min(dist[level.edges[k].a], dist[level.edges[k].b]) for k in s['cuts'])
+    mx = max(s['count'] for s in sols)
+    lo = min(cost(s) for s in sols)
+    return all(s['count'] == mx for s in sols if cost(s) == lo)
+
+
+def grade_of(level):
+    """dict(maxSeals, minSeals, full, trick). full = 최대치 풀이 중 seal_solutions 순서로 첫 번째. 풀이가 없으면 None."""
+    sols = seal_solutions(level)
+    if not sols: return None
+    mx = max(s['count'] for s in sols)
+    mn = min(s['count'] for s in sols)
+    full = next(s for s in sols if s['count'] == mx)
+    return dict(maxSeals=mx, minSeals=mn, full=dict(cuts=full['cuts'], links=full['links'], shells=full['shells'], launches=full['launches']),
+                trick=trick_ok(level, sols))

@@ -7,6 +7,7 @@ cd tools/levelgen2
 gcc -O2 -o solver2 solver2.c -lm      # -ffast-math 금지 (동시 도착 순서가 부동소수 비교에 달려 있다)
 python3 check1.py [-v]                # 1단계: 손 판 최소 해·밀도·단순 전략 지표, 저주 없는 판의 단조성 검사
 python3 bake2.py [n…]                 # 앞면 굽기 (익히기 8 + 섞기 12 + 심화 6) → out/v2relic{n}.json (10코어에서 유물당 2~6분)
+RS_SOLVER=/경로/solver2 python3 …            # 솔버 실행 파일 경로를 바꾼다(리눅스 검사용; 저장소의 solver2 는 Mac 실행 파일)
 python3 curve2.py                     # 난이도 곡선·개념 순서 검사
 python3 daily2.py [일수]                 # 오늘의 봉인(데일리) 굽기 → out/v2daily.json (기본 56일 = 168판, 22분 안팎)
 python3 emit_dart2.py ../../lib/levels/v2   # → campaign_data.dart, hand_levels.dart, daily_data.dart(out/v2daily.json 이 있으면)
@@ -38,6 +39,7 @@ python3 fuzz_fixture.py 300           # Dart 대조용 무작위 판 → test/v2
 - 구간: 익히기 앞(0~5)은 그 유물 개념만 가볍게, 익히기 뒤 2판·섞기 뒤 절반(`late`)부터 앞 유물 개념과 섞고 단순 전략 금지. 유물 오프셋(`OFFSET`)으로 뒤 유물일수록 조금씩 어렵게.
 - **시간 공정성(`rs2.timing_margin`, `bake2.TIMING_GAP` = 0.08 ≈ 73ms):** 도착 순서가 결과를 바꾸는 규칙은 굴절뿐이다(고리·껍데기·방패·저주·핵·통로는 순서와 무관, 동시 도착 순서를 뒤집어도 182판 전부 같음). 굴절이 있는 판은 풀이·무준비 해방·예산 크기의 모든 준비 조합에서 순서가 결과를 바꾸는 이벤트 쌍이 0.08 이상 떨어져야 채택한다. 쌍: 굴절 룬에 닿는 첫 두 금색 힘 / 같은 봉인 룬의 보라 힘 도착과 금색 힘 도착 / 보라 힘 도착과 이웃이 그 룬 쪽으로 보낼지 정하는 순간(깨진 룬 쪽으로는 보내지 않으므로) / 통로의 첫 두 금색 힘. 검증: 선 길이 ±2%·±5% 흔들림 8×64회에서 뒤집힘 0.
 - `hand2.py` 1단계 손 판 10개(I·II 개념). 6단계에서 Dart 도입 판으로 다시 쓴다.
+  **굽기 조건(Task 2):** ① 모든 판의 봉인 룬 ≥ `MIN_SEALS`(3) — 모자라면 버림(`stats['fewSeals']`), 오늘의 봉인 포함. ② 캠페인 심화(salt 가 `daily`로 시작하지 않는 것)는 등급 판만: 예산 안 풀이마다 깨지는 봉인 룬 수(`rs2.grade_of`)가 달라야(`maxSeals > minSeals`) 채택(`stats['flat']`), 레코드에 `maxSeals/minSeals/fullSet/trick`(그 밖의 판은 0/0/None/None). ③ 심화 후보 순서는 `(d > d0+0.6, trick is True, d)` — 목표 점수에 가까운 후보 중 "저주에 가장 가까이 끊기" 요령이 안 통하는 판을 먼저. 검사: `python3 check_grade.py`(자체 검사, 약 1분), `python3 check_grade.py report`(굽은 `out/` 보고; 유물마다 `maxSeals > minSeals`인 심화가 정확히 6판이어야 통과).
 - `daily2.py` 오늘의 봉인(데일리) 풀. 하루 = 세 판이고 `bake2.make_one`의 자리 조건을 그대로 빌린다: 1겹 섞기 중반(자리 4~9) · 2겹 섞기 끝(자리 10~11, 난수 갈래 셋) · 3겹 심화(자리 0~5).
   난수 갈래(salt `daily…`)가 캠페인(0)과 달라 같은 판이 나오지 않고, 지문(`bake2.signature`)이 캠페인·풀 안의 판과 겹치는 후보는 버린다. 한 자리의 후보 여럿을 돌아가며 가져온다(`harvest`).
   날마다 세 겹이 서로 다른 유물의 규칙이 되게 고르고(유물 = (3×날 + 2×겹) mod 7 + 1, 그 유물의 판이 떨어지면 가장 많이 남은 유물), 하루 안에서는 섞기 두 판을 점수 오름차순으로, 심화 판은 늘 마지막에(`day_order` — 점수가 조금 낮아도 체감은 심화가 가장 어렵다).
