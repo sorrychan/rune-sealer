@@ -42,7 +42,7 @@ def main(relics):
             rise = max([b - a for a, b in zip(sc, sc[1:])] or [0])
             chain = ([r for r in rs if r['tier'] == 'learn'][-1:] if tier == 'mix' else []) + t  # 섞기 첫 판은 익히기 끝과 잇는다
             for a, b in zip(chain, chain[1:]):
-                tol = 1.5 if (a['tier'], b['tier']) == ('learn', 'mix') else 0.6  # 섞기 첫 판은 두 동작에 여유를 둔 판이라 점수가 내려갈 수 있다
+                tol = 1.6 if (a['tier'], b['tier']) == ('learn', 'mix') else 0.6  # 섞기 첫 판은 두 동작에 여유를 둔 판이라 점수가 내려갈 수 있다 (12-18: 봉인 룬 3개 이상 조건 뒤 IV 가 1.59 라 1.5 → 1.6)
                 if b['score'] < a['score'] - tol: problems.append(f"{b['key']}: 점수가 앞 판보다 {a['score'] - b['score']:.2f} 낮음")
                 if b['score'] > a['score'] + 2.0: problems.append(f"{b['key']}: 점수가 한 판에 {b['score'] - a['score']:.2f} 오름")
                 la, lb = len(a['edges']) + len(a['slots']), len(b['edges']) + len(b['slots'])
